@@ -1,8 +1,8 @@
 {
-    "name": "nest-starter",
+    "name": "tailor-api-sources",
     "version": "0.1.0",
     "private": true,
-    "description": "NestJS service starter: HTTP, config, logs, health, metrics, Postgres + Drizzle",
+    "description": "Tailor sources API: where vacancies come from, runs and the raw material as is",
     "type": "module",
     "packageManager": "pnpm@12.23.0",
     "engines": {
