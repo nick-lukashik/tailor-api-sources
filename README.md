@@ -1,83 +1,96 @@
-# nest-starter
+# tailor-api-sources
 
-The template of a new NestJS API on this platform: HTTP, configuration, JSON logs, health, metrics, PostgreSQL + Drizzle, Zod validation, OpenAPI, graceful shutdown, tests on Testcontainers, Dockerfile, CI. A sample `notes` module shows the layout of a feature; replace it.
+A service of Tailor (a CV per vacancy) that does one thing: it knows **where vacancies come from** and keeps the **raw material as it came**. A source is a kind of input (`manual` today: what a person adds by hand); a run is one pass over a source (one intake of a person); a raw item is one vacancy of a run: its link, the text read from the link or pasted, and every document the reader received (the job board's JSON, the page's HTML). When a raw item has a text, the service announces it with `sources.raw.created.v1`; `tailor-api-parser` turns it into a vacancy.
 
-Redis, RabbitMQ (events through outbox/inbox) and pg-boss (jobs) are not here. A service that needs one copies it from [`nest-example`](https://github.com/nick-lukashik/nest-example), the full reference where every capability runs and is tested together. "Add a capability" below lists the steps. The shared code in `src/common/` is identical in both repos, so a capability is a folder plus its wiring.
-
-## What is inside
-
-| Component                        | Version       | Why this one                                                                              |
-| -------------------------------- | ------------- | ----------------------------------------------------------------------------------------- |
-| Node.js / pnpm                   | 26.13 / 12.16 | `.node-version`, `packageManager`                                                         |
-| NestJS (express)                 | 12.3          | ESM; built-in `StandardSchemaValidationPipe` and `useSecurityHeaders()` (replaces helmet) |
-| TypeScript                       | 7.0           | native `tsc` for build and typecheck; no Nest CLI, SWC only in tests                      |
-| Zod                              | 4.6           | one schema for validation and OpenAPI; no class-validator or nestjs-zod                   |
-| @nestjs/swagger                  | 12.0.5        | understands Standard JSON Schema from Zod                                                 |
-| Drizzle ORM / drizzle-kit        | 0.45 / 0.31   | SQL migrations, typed queries; driver `pg` 8.23                                           |
-| PostgreSQL                       | 18.6          | `uuidv7()` built in                                                                       |
-| pino / nestjs-pino               | 10.4 / 5.3    | JSON logs with `requestId`                                                                |
-| @prometheus-io/client            | 0.16          | prom-client, moved to the Prometheus organization                                         |
-| @nestjs/terminus, @nestjs/config | 12.1, 12.0    | official Nest modules                                                                     |
-| Vitest / Testcontainers          | 5.0 / 12.2    |                                                                                           |
-| Biome                            | 2.6           | linter and formatter                                                                      |
-
-Versions are pinned exactly. [Renovate](https://docs.renovatebot.com/) (`renovate.json`, the same policy in every repo) opens update PRs on Monday early morning (`Asia/Tbilisi`): one PR for all non-major updates, one per major, weekly lockfile maintenance. Releases younger than 3 days are skipped.
+Parsing, the base of vacancies, people's profiles and applications are not here. Built from [`nest-starter`](https://github.com/nick-lukashik/nest-starter) (`.template-version`) with RabbitMQ (outbox) and pg-boss from [`nest-example`](https://github.com/nick-lukashik/nest-example): NestJS 12, Zod 4, Drizzle on PostgreSQL, pino, Prometheus metrics, Vitest, Biome. Access tokens are checked with `@nick-lukashik/auth`.
 
 ## Getting started
 
 ```sh
-pnpm install
-pnpm infra:up        # Postgres :5432 (app/app)
-pnpm env:local       # .env from .env.example
-pnpm db:migrate      # build + Drizzle migrations
-pnpm dev             # http://localhost:4000, metrics http://localhost:9464/metrics
+pnpm install         # @nick-lukashik/auth comes from GitHub Packages (a user-level token, packages README)
+pnpm infra:up        # Postgres :5432 and RabbitMQ :5672 (app/app)
+pnpm env:local       # .env from .env.example: the open access mode, port 4002
+pnpm db:migrate      # build + Drizzle migrations + the pg-boss schema
+pnpm dev             # http://localhost:4002, metrics http://localhost:9464/metrics
 ```
 
-The rest:
-
 ```sh
-pnpm verify          # lint + typecheck + build + test (Testcontainers need Docker)
-pnpm test:unit       # no Docker
-pnpm test:int        # Postgres in Testcontainers
-pnpm start           # node dist/main.js after pnpm build
-pnpm infra:down      # stop; pnpm infra:reset stops and deletes the data
+pnpm verify          # lint + typecheck + build + test (Docker, or TEST_DATABASE_URL and TEST_RABBITMQ_URL)
+pnpm test:unit       # no database
+pnpm test:int        # Postgres and RabbitMQ in Testcontainers, or at TEST_DATABASE_URL / TEST_RABBITMQ_URL
+pnpm messaging:replay-dlq <queue> [--limit N]   # dead letters back to their queue (none consumed here yet)
 ```
 
 Swagger UI: `/docs` (except with `NODE_ENV=production`), document: `/openapi.json`.
 
+## Environment
+
+Validated at start (`src/config/env.ts`); a bad or missing value stops the process. Secrets have no default.
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `DATABASE_URL` | none (secret) | PostgreSQL of this service |
+| `DATABASE_POOL_MAX` | `10` | pool size per pod |
+| `RABBITMQ_URL` | none (secret) | the platform's RabbitMQ |
+| `INTERNAL_API_TOKEN` | none (secret) | the token other services send to `/api/v1/internal/*` (the parser and the gateway), 32+ characters |
+| `ACCESS_MODE` | `token` | `token`: access tokens of id-api; `open`: no token, everyone is one local person (stands and e2e; refused with `NODE_ENV=production`) |
+| `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | the platform's | id-api's keys, `iss` and `aud` (`token` mode) |
+| `FETCH_GREENHOUSE_URL`, `FETCH_LEVER_API_URL`, `FETCH_LEVER_JOBS_URL`, `FETCH_ASHBY_URL`, `FETCH_WORKABLE_URL` | the boards' public APIs | set only to point tests at stand-ins |
+| `FETCH_ALLOW_PRIVATE` | `false` | tests only: a link may point at a private address; refused in production |
+| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS` | as in nest-starter | `PORT` 4002 locally, 3000 in the image |
+
 ## API
 
-Prefix `/api`, version in the URI. The `x-request-id` header is accepted (if well-formed) or generated, and returned; `x-app-version` is `APP_VERSION`. CORS is off: browsers reach the API only through the web app's server.
+Prefix `/api`, version in the URI, `x-request-id` accepted or generated. People's routes need the `tailor` role (401 without a valid token, 403 without the role); a person sees only the runs and items they added. In the open mode every caller is `00000000-0000-7000-8000-000000000001`. The web reaches them through `tailor-api-gateway`.
 
-| Method and path                         | Response                                                      |
-| --------------------------------------- | ------------------------------------------------------------- |
-| `GET /api/v1/notes?limit=20&cursor=…`   | `{ items: Note[], nextCursor: string \| null }`, newest first |
-| `GET /api/v1/notes/:id`                 | `Note` or 404                                                 |
-| `POST /api/v1/notes` `{ title, body }`  | 201 `Note`                                                    |
-| `GET /health/live`, `GET /health/ready` | ready: 503 without Postgres                                   |
-| `GET /openapi.json`, `GET /docs`        | OpenAPI from the Zod schemas                                  |
+| Method and path | Response |
+| --- | --- |
+| `POST /api/v1/intake` `{ items: [{ url?, text? }] }` (1 to 200) | 201 `{ run, items }`: one raw item per entry. With a text: `fetched`, revision 1, announced at once. Only a link: `queued` until its reader finishes |
+| `POST /api/v1/intake/import` `{ file }` | the same for the parsed JSON of a file of the old format: a list, `{ items }`, `{ vacancies }` or one vacancy, each with `url`/`link` and `text`/`rawText`; other fields ignored; `skipped` counts entries with neither |
+| `GET /api/v1/runs`, `GET /api/v1/runs/:id` | the caller's runs (newest 50); one run with its items, without texts |
+| `GET /api/v1/raw?ids=a,b` | the caller's items by id, without texts |
+| `GET /api/v1/raw/:id` | one item with its text and the list of documents (kind, url, length) |
+| `POST /api/v1/raw/:id/text` `{ text }` | the person's text: revision + 1, announced; the same text again changes nothing; 409 while the link is being read |
+| `POST /api/v1/raw/:id/retry` | reads the link of a `needs_text` item again; 409 for any other state |
+| `GET /api/v1/sources` | the caller's sources and the kinds this service can read |
+| `GET /api/v1/internal/raw/:id` | service token (`Authorization: Bearer <INTERNAL_API_TOKEN>`): any item whole, with the documents' bodies |
+| `GET /api/v1/me` | `{ userId, allowed }` |
+| `GET /health/live`, `GET /health/ready` | ready: 503 without Postgres; RabbitMQ is reported, not required |
 
-Error body: `{ code, message, details?: { path, message }[], requestId }` with `code` one of `VALIDATION_FAILED` (400), `NOT_FOUND` (404), `PAYLOAD_TOO_LARGE` (413, body over 1 MiB), `RATE_LIMITED` (429), `INTERNAL` (500), `UNAVAILABLE` (503: Postgres over a time budget or down, retry later), `TIMEOUT` (504: the request exceeded 10 s; a write may still have been applied).
+Error body: `{ code, message, details?, requestId }` as in every service of the platform (`VALIDATION_FAILED` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409, `PAYLOAD_TOO_LARGE` 413, `INTERNAL` 500, `UNAVAILABLE` 503, `TIMEOUT` 504).
 
-## Start a service from this template
+### States of a raw item
 
-1. Create the repo from the template (GitHub "Use this template"); its CI publishes images, the template's own does not.
-2. Rename: `name` in `package.json`, `SERVICE_NAME` in `src/config/config.ts`, `name:` in `compose.yaml`, the title label in `Dockerfile`.
-3. Replace `src/notes/` with the service's modules (layout below), its table in `src/db/schema.ts` and its tests. Move `drizzle/` to the Trash and run `pnpm db:generate --name init`.
-4. Add the capabilities the service uses (next section), and only those.
-5. gitops: `apps/<svc>/prod/` with `components/service` and `components/api`, the ConfigMap, the SealedSecret with `DATABASE_URL` (gitops `apps/README.md`).
+`queued` (a link waiting for its reader) → `fetched` (there is a text) or `needs_text` (`reason`: the reader's short code, such as `http_403`, `not_found`, `timeout`, or `too_short` / `no_content` when the page gave under 200 characters). A `needs_text` item becomes `fetched` when the person attaches a text, or `queued` again on retry. Every new text is a new `revision`.
 
-## Add a capability
+### Reading a link
 
-Each one is a copy from `nest-example`, wired in `app.module.ts`. Pick by need ("Which mechanism" in its README): a job for this service's own background work, an event to tell other services, a consumer to react to theirs. Do not add one "for later".
+The job `sources.fetch` (pg-boss, 4 at once per pod, 2 retries with backoff for timeouts, network errors, 429 and 5xx) reads a link through the source's adapter. `src/fetch/` chooses the reader by the link (`fetch-routes.ts`): Greenhouse (`boards-api.greenhouse.io`, the job with its questions; also the `gh_jid` embed on a company page), Lever (`api.lever.co` and the `/apply` page), Ashby (`api.ashbyhq.com` job board, the job of the link), Workable (`apply.workable.com` API and its form), else the page itself (its JSON-LD `JobPosting`, or the readable text of `<main>`/`<article>`). Every request goes through `safeFetch`: public addresses only, 15 s, 5 MB, 5 redirects. What the reader received is kept in `documents` (up to 1 MB each) so the parser can read the apply form from it.
 
-| Capability                                  | Copy from nest-example                                                                                                                                                                                                       | Also                                                                                                                                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Redis (cache, rate limit)                   | `src/common/redis/`, `RedisModule` and `ThrottlerModule` in `app.module.ts`, `.claude/rules/redis.md`                                                                                                                        | `@redis/client`, `@nestjs/throttler`; `REDIS_URL` (`redisEnvSchema`); the `redis` service in `compose.yaml`; `RedisContainer` in `test/global-setup.ts`; `services: postgres,redis` in CI                      |
-| Jobs (pg-boss)                              | `src/common/jobs/`, `JobsModule` in `app.module.ts`, the pg-boss part of `src/db/migrations.ts`, `src/notes/note-stats.job.ts` as the model, `.claude/rules/pg-boss.md`                                                      | `pg-boss`; nothing else: it runs in Postgres                                                                                                                                                                   |
-| Events (RabbitMQ: outbox, inbox, consumers) | `src/common/messaging/`, `src/messaging/replay-dlq.ts`, `MessagingModule` in `app.module.ts`, `outbox`/`inbox` in `src/db/schema.ts`, `src/notes/notes.events.ts` and `src/activity/` as models, `.claude/rules/rabbitmq.md` | `amqplib`; `RABBITMQ_URL` (`rabbitEnvSchema`); the `rabbitmq` service in `compose.yaml`; `RabbitMQContainer` in `test/global-setup.ts`; `services: postgres,rabbitmq` in CI; the `messaging:replay-dlq` script |
+The link's key (`url-key.ts`) finds the same vacancy again: for a board, the board's own link of the job (`/application`, `/apply`, query strings and case do not matter); else the link without `www.`, fragment, credentials, tracking params, with the rest of the query sorted.
 
-Copy the tests of the capability too (`test/*.int.test.ts` of nest-example: `redis-degradation`, `messaging`, `broker-outage` and the helpers in `test/containers.ts`). The degradation metrics they export already have alerts in gitops (`platform/monitoring/rules/services.yaml`). A new secret goes to the service's SealedSecret.
+### A new kind of source
+
+A kind is an adapter (`src/sources/adapter.ts`: `kind`, `discover(input)` → candidates, `read(url)`), listed in `SourceAdapters` in `sources.module.ts`. A Telegram channel or a board feed adds its adapter, its settings in `sources.config` and, when it runs on its own, a scheduled job that starts a run; runs, raw items, link reading and the event stay as they are.
+
+## Events
+
+Published through the outbox (`src/common/messaging/`, from nest-example) to the exchange `tailor-sources.events`:
+
+| Type | When | Payload |
+| --- | --- | --- |
+| `sources.raw.created.v1` | a raw item has a new text (an intake with a text, a link read, a text attached) | `{ rawId, revision, sourceId, sourceKind, addedBy, textSha256 }`; the text is asked from `GET /api/v1/internal/raw/:id` |
+
+## Database
+
+| Table | What |
+| --- | --- |
+| `sources` | a kind of input of a person or of everyone: `kind`, `owner_id`, `name`, `config` |
+| `runs` | one pass over a source: who started it, how many items |
+| `raw_items` | a vacancy as it came: `input` (link or text), `url`, `url_key`, `state`, `reason`, `reader`, `text`, `text_sha256`, `documents` (jsonb), `revision`, `added_by` |
+| `outbox`, `inbox` | the platform's event tables (nest-example) |
+
+pg-boss keeps its jobs in the schema `pgboss` of the same database. Ids are UUID v7 made in code (`src/common/ids.ts`), so the migrations need no PostgreSQL 18 feature.
 
 ## Time budgets
 
@@ -85,7 +98,7 @@ A dependency that hangs fails the request fast instead of filling the pool (serv
 
 | Budget                               | Value                      | Where                                                                                               | When exceeded                                                                                           |
 | ------------------------------------ | -------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Whole request                        | 10 s                       | `RequestTimeoutInterceptor` (`src/common/http/request-timeout.ts`)                                  | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                                     |
+| Whole request                        | 10 s                       | `RequestTimeoutInterceptor` via `RouteBudgetInterceptor` (`src/request-budget.ts`)                  | 504 `TIMEOUT`; `http_server_request_timeouts_total`                                                     |
 | SQL statement                        | 5 s                        | `statement_timeout`, a startup parameter of every pool connection (`DATABASE_TIMEOUTS`)             | 503 `UNAVAILABLE`                                                                                       |
 | Waiting for a lock                   | 2 s                        | `lock_timeout` (row and table locks, e.g. a migration's `ALTER TABLE`)                              | 503 `UNAVAILABLE`                                                                                       |
 | Transaction idle without a statement | 10 s                       | `idle_in_transaction_session_timeout`: the server ends a leaked transaction                         | the connection is closed and replaced                                                                   |
@@ -93,7 +106,8 @@ A dependency that hangs fails the request fast instead of filling the pool (serv
 | Request body                         | 1 MiB                      | the JSON and urlencoded body parsers (`BODY_LIMIT` in `src/app.setup.ts`), also chunked             | 413 `PAYLOAD_TOO_LARGE`                                                                                 |
 | Migration waiting for a lock         | 1 s per run, up to 10 runs | `lock_timeout` of the migration connection (`MIGRATION_LOCKS` in `src/common/database/database.ts`) | the run is rolled back and repeated after 1–10 s; after about 1 min the Job fails and the rollout stops |
 
-503s from Postgres are logged with the reason only (never the SQL) and counted in `http_server_database_failures_total{reason}`; `db_pool_connections{state=total|idle|waiting}` shows the pool. Postgres also has a 6 s client reply deadline: a connection whose server never replies is closed and removed from the pool. Readiness (`/health/ready`) requires Postgres; a capability added later registers its own check, degradable ones with `required: false`.
+503s from Postgres are logged with the reason only (never the SQL) and counted in `http_server_database_failures_total{reason}`; `db_pool_connections{state=total|idle|waiting}` shows the pool. Postgres also has a 6 s client reply deadline: a connection whose server never replies is closed and removed from the pool.
+
 
 ## Migrations
 
@@ -104,46 +118,29 @@ A dependency that hangs fails the request fast instead of filling the pool (serv
 - **Short locks.** A DDL statement waiting for a lock holds up every later query on that table. The migration connection waits at most 1 s, below the app's 2 s, so the app's queries get through; the run (one transaction for every pending migration) is then rolled back and repeated, up to 10 times (`MIGRATION_LOCKS`, each retry logged). Once a statement holds its lock, it holds it until the end: a rewrite of a big table or an index on it is planned on its own, not mixed into a feature migration.
 - **Data in batches.** Backfilling existing rows is a job, in batches, not an `UPDATE` of the whole table in the migration.
 
+
 ## Docker
 
 ```sh
-docker build --build-arg APP_VERSION=$(git rev-parse HEAD) -t nest-starter .
-pnpm infra:up
-# as in Kubernetes: read-only root filesystem, no capabilities, uid 10001
+# @nick-lukashik/auth needs the GitHub Packages token: the user-level ~/.npmrc as the secret `npmrc`
+docker build --secret id=npmrc,src=$HOME/.npmrc --build-arg APP_VERSION=$(git rev-parse HEAD) -t tailor-api-sources .
 docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  --user 10001:10001 --network nest-starter_default -p 4000:3000 -p 9464:9464 \
-  -e DATABASE_URL=postgres://app:app@postgres:5432/app nest-starter
-# migrations from the same image
-docker run --rm --read-only --tmpfs /tmp --user 10001:10001 --network nest-starter_default \
-  -e DATABASE_URL=postgres://app:app@postgres:5432/app nest-starter node dist/db/migrate.js
+  --user 10001:10001 -p 4000:3000 -p 9464:9464 -e DATABASE_URL=... -e RABBITMQ_URL=... -e INTERNAL_API_TOKEN=... tailor-api-sources
 ```
 
-- Base `node:26.13.1-trixie-slim`. Stages: `deps` (pnpm from `packageManager`) → `build` (`dist/`) and `prod-deps` (`node_modules` without dev dependencies) → `runtime`.
-- `APP_VERSION` is the only build arg: nothing environment-specific is baked in, so one image runs on stage and prod.
-- App files are owned by root, the app runs as uid `10001` and writes nothing: a read-only root filesystem works, only `/tmp` is writable.
-- `PORT` is 3000 in the image (the local default without it is 4000), metrics on `METRICS_PORT` 9464. `HEALTHCHECK` polls `/health/ready` for `docker run`; Kubernetes ignores it and uses its probes.
-- `node dist/main.js` is PID 1. On `SIGTERM`: readiness answers 503 for `SHUTDOWN_DELAY_MS` (0 by default; the pod's `preStop` sleep drains the load balancer), then HTTP and the pool close. A hard deadline in `main.ts` exits with an error after 25 s, before Kubernetes kills the pod at 30 s.
-- Behind an ingress set `TRUST_PROXY_HOPS=1`, or client IPs are the proxy's.
+Base `node:26.13.1-trixie-slim`, stages `deps` → `build` and `prod-deps` → `runtime`, `APP_VERSION` the only build arg, uid `10001`, read-only root filesystem with `/tmp` writable, `PORT` 3000 in the image, metrics on 9464, `node dist/main.js` as PID 1 with the 25 s shutdown deadline of `main.ts`; as in `nest-starter`.
 
 ## CI
 
 `.github/workflows/ci.yml` calls the org reusable workflows from `nick-lukashik/.github` by the moving major tag `@v1`, never `@master`:
 
-- job `ci`: `build.yml@v1` with `kind: api` and `services: postgres`. It starts a Postgres service container, exports it as `TEST_DATABASE_URL`, runs `pnpm verify` and builds the image with `APP_VERSION=<full SHA>`; on `master` it pushes the image to GHCR and outputs its digest. A change to docs only (`docs/`, `.claude/`, `*.md` at the root) skips all of it. The required check is `ci / verify`. `publish` is off while the repository is a template.
+- job `ci`: `build.yml@v1.1.0` with `kind: api`, `services: postgres,rabbitmq` and `github-packages: true` (the token for `@nick-lukashik/auth`, passed to the image build as the secret `npmrc`). It exports the service containers as `TEST_DATABASE_URL` and `TEST_RABBITMQ_URL`, runs `pnpm verify` and builds the image with `APP_VERSION=<full SHA>`; on `master` it pushes the image to GHCR and outputs its digest. A change to docs only skips all of it. The required check is `ci / verify`.
 - job `deploy`: on `master`, when an image was pushed: `deploy-pr.yml@v1` opens the gitops PR with the new digest. Secrets are passed explicitly, never `secrets: inherit`.
 
-`test/global-setup.ts` uses `TEST_DATABASE_URL` when it is set, else starts Postgres in Testcontainers. Plain `DATABASE_URL` is never used, because the tests truncate tables.
+`test/global-setup.ts` uses `TEST_DATABASE_URL` and `TEST_RABBITMQ_URL` when both are set, else starts Postgres and RabbitMQ in Testcontainers. Plain `DATABASE_URL` and `RABBITMQ_URL` are never used, because the tests truncate tables and purge queues.
 
 ## Deploy
 
-The image follows the [service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md) (kind **api**); it is the source of truth for everything below.
-
-- Image: `ghcr.io/nick-lukashik/<repo-name>`, tags `sha-<7 chars>` and the full SHA, deployed by digest only. The same image goes to stage and then to prod.
-- gitops: `apps/<svc>/prod/kustomization.yaml` includes `components/service` and `components/api`, sets the host, and has one `images:` entry `ghcr.io/nick-lukashik/<svc>` with a `digest`. The deploy PR changes only that digest.
-- Config through `envFrom`: non-secret values (`LOG_LEVEL`, `TRUST_PROXY_HOPS`, `DATABASE_POOL_MAX`, …) in the ConfigMap `<svc>-config`; `DATABASE_URL` in the SealedSecret `<svc>-secrets`. `PORT=3000` comes from gitops; `APP_VERSION` from the image. A bad or missing value stops the process at start.
-- Migrations: `components/api` runs `node dist/db/migrate.js` as an Argo CD `Sync`-hook Job in wave 0 with the same image, config and secrets: after `<svc>-secrets` (wave -1), before the Deployment (wave 1), so a failed migration stops the rollout. See "Migrations" for the rules a migration follows.
-- Probes on the `http` port: `/health/live` (the process answers) and `/health/ready` (503 without Postgres). Both return `x-app-version`, which the post-deploy smoke check waits for.
-- Metrics: Prometheus text on port `9464` (`METRICS_PORT`), path `/metrics`, scraped through the ServiceMonitor from `components/api`. Never on the public `http` port.
-- Callers: only Traefik and pods labelled `nick-lukashik.com/api-client: "true"` (NetworkPolicy from `components/api`).
+As every api of the platform ([service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md), kind **api**): `apps/tailor-api-sources/prod/` with `components/service`, `components/api` and `components/internal` (no route: only the gateway and the parser call it, both labelled `nick-lukashik.com/api-client`). Secrets `DATABASE_URL`, `RABBITMQ_URL`, `INTERNAL_API_TOKEN` in the SealedSecret `tailor-api-sources-secrets`. The pods call the public internet (job boards and pages), so the NetworkPolicy must allow egress to it. Migrations run as the Sync-hook Job `node dist/db/migrate.js`, which also installs the pg-boss schema.
 
 Conventions for agents and people: `AGENTS.md`; library rules: `.claude/rules/`.
