@@ -36,6 +36,7 @@ const toRun = (row: RunRow) => ({
     sourceId: row.sourceId,
     startedBy: row.startedBy,
     items: row.items,
+    skipped: row.skipped,
     createdAt: row.createdAt.toISOString(),
 })
 
@@ -80,7 +81,7 @@ export class SourcesService {
         const candidates = await adapter.discover(input)
         const result = await this.db.transaction(async tx => {
             const source = await this.repository.ensureSource(tx, MANUAL_KIND, userId, MANUAL_SOURCE_NAME)
-            const run = await this.repository.insertRun(tx, source.id, userId, candidates.length)
+            const run = await this.repository.insertRun(tx, source.id, userId, candidates.length, skipped ?? 0)
             const rows = await this.repository.insertItems(
                 tx,
                 candidates.map((candidate, position): NewRawItem => {

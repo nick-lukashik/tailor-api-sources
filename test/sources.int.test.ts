@@ -267,6 +267,9 @@ describe('intake of vacancies added by hand', () => {
         })
         expect(res.status).toBe(201)
         expect(res.body.skipped).toBe(1)
+        expect(res.body.run.skipped).toBe(1)
+        // The run keeps the count for later reads.
+        expect((await (await t.as()).get(`/api/v1/runs/${res.body.run.id}`)).body.run.skipped).toBe(1)
         expect(res.body.items).toMatchObject([
             {
                 input: 'text',

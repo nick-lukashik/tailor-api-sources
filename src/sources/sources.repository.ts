@@ -39,7 +39,7 @@ export class SourcesRepository {
         return row
     }
 
-    async insertRun(tx: Tx, sourceId: string, startedBy: string | null, items: number): Promise<RunRow> {
+    async insertRun(tx: Tx, sourceId: string, startedBy: string | null, items: number, skipped = 0): Promise<RunRow> {
         const [row] = await tx
             .insert(runs)
             .values({
@@ -47,6 +47,7 @@ export class SourcesRepository {
                 sourceId,
                 startedBy,
                 items,
+                skipped,
             })
             .returning()
         if (!row) throw new Error('run was not created')

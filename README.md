@@ -86,7 +86,7 @@ Published through the outbox (`src/common/messaging/`, from nest-example) to the
 | Table             | What                                                                                                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sources`         | a kind of input of a person or of everyone: `kind`, `owner_id`, `name`, `config`                                                                                |
-| `runs`            | one pass over a source: who started it, how many items                                                                                                          |
+| `runs`            | one pass over a source: who started it, how many items; `skipped`: entries of an imported file with neither a link nor a text                                   |
 | `raw_items`       | a vacancy as it came: `input` (link or text), `url`, `url_key`, `state`, `reason`, `reader`, `text`, `text_sha256`, `documents` (jsonb), `revision`, `added_by` |
 | `outbox`, `inbox` | the platform's event tables (nest-example)                                                                                                                      |
 

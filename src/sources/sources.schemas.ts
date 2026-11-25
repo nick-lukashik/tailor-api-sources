@@ -150,6 +150,8 @@ export const runSchema = z
         sourceId: z.uuid(),
         startedBy: z.uuid().nullable(),
         items: z.number().int(),
+        /** Entries of an imported file that had neither a link nor a text (0 for other runs). */
+        skipped: z.number().int(),
         createdAt: z.iso.datetime(),
     })
     .meta({
@@ -161,7 +163,7 @@ export const runWithItemsSchema = z
         run: runSchema,
         /** In the order they were given. */
         items: z.array(rawItemSchema),
-        /** Entries of an imported file that had neither a link nor a text. */
+        /** The same as `run.skipped`, for an import (kept for the callers of step 1.2). */
         skipped: z.number().int().optional(),
     })
     .meta({
