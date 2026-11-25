@@ -141,6 +141,13 @@ Base `node:26.13.1-trixie-slim`, stages `deps` → `build` and `prod-deps` → `
 
 ## Deploy
 
-As every api of the platform ([service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md), kind **api**): `apps/tailor-api-sources/prod/` with `components/service`, `components/api` and `components/internal` (no route: only the gateway and the parser call it, both labelled `nick-lukashik.com/api-client`). Secrets `DATABASE_URL`, `RABBITMQ_URL`, `INTERNAL_API_TOKEN` in the SealedSecret `tailor-api-sources-secrets`. The pods call the public internet (job boards and pages), so the NetworkPolicy must allow egress to it. Migrations run as the Sync-hook Job `node dist/db/migrate.js`, which also installs the pg-boss schema.
+As every api of the platform ([service runtime contract](https://github.com/nick-lukashik/.github/blob/master/docs/service-contract.md), kind **api**): `apps/tailor-api-sources/prod` in gitops with `components/service`, `components/api` and `components/internal`: no route. Two pods (`maxReplicas: 2`, D-128).
+
+- Image: `build.yml@v1.1.0` with `github-packages: true` (`@nick-lukashik/auth`), `ghcr.io/nick-lukashik/tailor-api-sources`, deployed by digest; the deploy PR updates the digest.
+- Callers listed in its folder (NetworkPolicy): `tailor-api-gateway`, `tailor-api-parser`. It calls `id-api` (JWKS); job boards and pages on public 443 (a plain `http://` link on port 80 is not reachable and ends in `needs_text`): each of those lists it.
+- ConfigMap `tailor-api-sources-config`: `LOG_LEVEL`, `DATABASE_POOL_MAX=3` (pg-boss adds 4). Everything else has its production value as the default; `ACCESS_MODE` stays `token`.
+- SealedSecret `tailor-api-sources-secrets`: `DATABASE_URL`, `RABBITMQ_URL`, `INTERNAL_API_TOKEN` (the gateway's and the parser's `SOURCES_TOKEN`). Sealed by the owner with `scripts/seal-tailor-v1.sh` of infra.
+- Data: database and role `tailor_sources`; RabbitMQ user `tailor-api-sources`, exchange `tailor-sources.events`.
+- Migrations: the Sync-hook Job `node dist/db/migrate.js` (wave 0) before the Deployment; the rules of a migration are in "Migrations".
 
 Conventions for agents and people: `AGENTS.md`; library rules: `.claude/rules/`.
