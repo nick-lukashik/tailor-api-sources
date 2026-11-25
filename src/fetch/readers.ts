@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FetchError } from './fetch-http.js'
+import { FETCH_MAX_BYTES, FetchError } from './fetch-http.js'
 import { decodeEntities, htmlToText, jsonLdJobPosting, pageText, postingText } from './html.js'
 
 /** Which reader took a link: the public API of a job board, or the page itself. */
@@ -27,8 +27,11 @@ export type RawDocument = {
     truncated: boolean
 }
 
-/** A document is kept up to this many characters; a page is rarely larger. */
-export const RAW_DOCUMENT_MAX = 1_000_000
+/**
+ * A document is kept up to this many characters: as much as a read may bring,
+ * so an apply form at the end of a large page is not cut off.
+ */
+export const RAW_DOCUMENT_MAX = FETCH_MAX_BYTES
 
 export function rawDocument(kind: string, url: string, format: RawDocument['format'], body: string): RawDocument {
     return {
