@@ -85,6 +85,16 @@ export class SourcesRepository {
             .orderBy(asc(rawItems.id))
     }
 
+    /** The person's items in one state, the most recently changed first. */
+    inState(state: string, addedBy: string, limit: number): Promise<RawItemRow[]> {
+        return this.db
+            .select()
+            .from(rawItems)
+            .where(and(eq(rawItems.addedBy, addedBy), eq(rawItems.state, state)))
+            .orderBy(desc(rawItems.updatedAt), desc(rawItems.id))
+            .limit(limit)
+    }
+
     /** The item locked for a change of its state. */
     async lockItem(tx: Tx, id: string): Promise<RawItemRow | undefined> {
         const [row] = await tx.select().from(rawItems).where(eq(rawItems.id, id)).for('update')

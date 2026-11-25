@@ -198,6 +198,15 @@ describe('intake of vacancies added by hand', () => {
         })
         expect(empty.documents).toHaveLength(1)
         expect(t.events.seen().filter(event => event.aggregateId === blocked.id)).toEqual([])
+        const waiting = await (await t.as()).get('/api/v1/raw?state=needs_text')
+        expect(waiting.body.items.map((entry: { id: string }) => entry.id)).toEqual(
+            expect.arrayContaining([
+                blocked.id,
+                empty.id,
+            ]),
+        )
+        expect((await (await t.as(STRANGER)).get('/api/v1/raw?state=needs_text')).body.items).toEqual([])
+        expect((await (await t.as()).get(`/api/v1/raw?state=needs_text&ids=${blocked.id}`)).status).toBe(400)
 
         const attached = await (await t.as()).post(`/api/v1/raw/${blocked.id}/text`).send({
             text: POSTING,

@@ -16,6 +16,7 @@ import {
     type RawItem,
     type RawItemFull,
     type RawItemText,
+    type RawListQuery,
     type RawState,
     type RunWithItems,
 } from './sources.schemas.js'
@@ -157,9 +158,12 @@ export class SourcesService {
         }
     }
 
-    async items(userId: string, ids: string[]) {
+    async items(userId: string, query: RawListQuery) {
+        const rows = query.ids
+            ? await this.repository.findItems(query.ids, userId)
+            : await this.repository.inState(query.state ?? 'needs_text', userId, INTAKE_MAX_ITEMS)
         return {
-            items: (await this.repository.findItems(ids, userId)).map(toRawItem),
+            items: rows.map(toRawItem),
         }
     }
 

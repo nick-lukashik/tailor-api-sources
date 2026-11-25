@@ -15,6 +15,13 @@
       "when": 1795599060945,
       "tag": "0001_run_skipped",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795613959770,
+      "tag": "0002_raw_items_by_person_and_state",
+      "breakpoints": true
     }
   ]
 }

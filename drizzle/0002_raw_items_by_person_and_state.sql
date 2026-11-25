@@ -1,0 +1,1 @@
+CREATE INDEX "raw_items_added_by_state_idx" ON "raw_items" USING btree ("added_by","state");

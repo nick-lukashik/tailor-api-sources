@@ -125,7 +125,8 @@ export class SourcesController {
 
     @Get('raw')
     @ApiOperation({
-        summary: "Raw items by id (`ids=a,b`), the caller's only, without the texts",
+        summary:
+            "Raw items by id (`ids=a,b`) or by state (`state=needs_text`, the newest 200), the caller's only, without the texts",
     })
     @ApiOkResponse({
         standardSchema: rawListSchema,
@@ -138,7 +139,7 @@ export class SourcesController {
         })
         query: RawListQuery,
     ) {
-        return this.service.items(caller.userId, query.ids)
+        return this.service.items(caller.userId, query)
     }
 
     @Get('raw/:id')

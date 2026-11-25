@@ -93,6 +93,7 @@ export const rawItems = pgTable(
     t => [
         index('raw_items_run_idx').on(t.runId, t.position),
         index('raw_items_url_key_idx').on(t.urlKey),
+        index('raw_items_added_by_state_idx').on(t.addedBy, t.state),
         check('raw_items_input', sql`${t.input} in ('link', 'text')`),
         check('raw_items_state', sql`${t.state} in ('queued', 'fetched', 'needs_text')`),
     ],
