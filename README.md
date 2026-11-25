@@ -27,35 +27,35 @@ Swagger UI: `/docs` (except with `NODE_ENV=production`), document: `/openapi.jso
 
 Validated at start (`src/config/env.ts`); a bad or missing value stops the process. Secrets have no default.
 
-| Variable | Default | What |
-| --- | --- | --- |
-| `DATABASE_URL` | none (secret) | PostgreSQL of this service |
-| `DATABASE_POOL_MAX` | `10` | pool size per pod |
-| `RABBITMQ_URL` | none (secret) | the platform's RabbitMQ |
-| `INTERNAL_API_TOKEN` | none (secret) | the token other services send to `/api/v1/internal/*` (the parser and the gateway), 32+ characters |
-| `ACCESS_MODE` | `token` | `token`: access tokens of id-api; `open`: no token, everyone is one local person (stands and e2e; refused with `NODE_ENV=production`) |
-| `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | the platform's | id-api's keys, `iss` and `aud` (`token` mode) |
-| `FETCH_GREENHOUSE_URL`, `FETCH_LEVER_API_URL`, `FETCH_LEVER_JOBS_URL`, `FETCH_ASHBY_URL`, `FETCH_WORKABLE_URL` | the boards' public APIs | set only to point tests at stand-ins |
-| `FETCH_ALLOW_PRIVATE` | `false` | tests only: a link may point at a private address; refused in production |
-| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS` | as in nest-starter | `PORT` 4002 locally, 3000 in the image |
+| Variable                                                                                                       | Default                 | What                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                                 | none (secret)           | PostgreSQL of this service                                                                                                            |
+| `DATABASE_POOL_MAX`                                                                                            | `10`                    | pool size per pod                                                                                                                     |
+| `RABBITMQ_URL`                                                                                                 | none (secret)           | the platform's RabbitMQ                                                                                                               |
+| `INTERNAL_API_TOKEN`                                                                                           | none (secret)           | the token other services send to `/api/v1/internal/*` (the parser and the gateway), 32+ characters                                    |
+| `ACCESS_MODE`                                                                                                  | `token`                 | `token`: access tokens of id-api; `open`: no token, everyone is one local person (stands and e2e; refused with `NODE_ENV=production`) |
+| `ID_JWKS_URL`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE`                                                                | the platform's          | id-api's keys, `iss` and `aud` (`token` mode)                                                                                         |
+| `FETCH_GREENHOUSE_URL`, `FETCH_LEVER_API_URL`, `FETCH_LEVER_JOBS_URL`, `FETCH_ASHBY_URL`, `FETCH_WORKABLE_URL` | the boards' public APIs | set only to point tests at stand-ins                                                                                                  |
+| `FETCH_ALLOW_PRIVATE`                                                                                          | `false`                 | tests only: a link may point at a private address; refused in production                                                              |
+| `NODE_ENV`, `PORT`, `LOG_LEVEL`, `APP_VERSION`, `METRICS_PORT`, `TRUST_PROXY_HOPS`, `SHUTDOWN_DELAY_MS`        | as in nest-starter      | `PORT` 4002 locally, 3000 in the image                                                                                                |
 
 ## API
 
 Prefix `/api`, version in the URI, `x-request-id` accepted or generated. People's routes need the `tailor` role (401 without a valid token, 403 without the role); a person sees only the runs and items they added. In the open mode every caller is `00000000-0000-7000-8000-000000000001`. The web reaches them through `tailor-api-gateway`.
 
-| Method and path | Response |
-| --- | --- |
-| `POST /api/v1/intake` `{ items: [{ url?, text? }] }` (1 to 200) | 201 `{ run, items }`: one raw item per entry. With a text: `fetched`, revision 1, announced at once. Only a link: `queued` until its reader finishes |
-| `POST /api/v1/intake/import` `{ file }` | the same for the parsed JSON of a file of the old format: a list, `{ items }`, `{ vacancies }` or one vacancy, each with `url`/`link` and `text`/`rawText`; other fields ignored; `skipped` counts entries with neither |
-| `GET /api/v1/runs`, `GET /api/v1/runs/:id` | the caller's runs (newest 50); one run with its items, without texts |
-| `GET /api/v1/raw?ids=a,b` | the caller's items by id, without texts |
-| `GET /api/v1/raw/:id` | one item with its text and the list of documents (kind, url, length) |
-| `POST /api/v1/raw/:id/text` `{ text }` | the person's text: revision + 1, announced; the same text again changes nothing; 409 while the link is being read |
-| `POST /api/v1/raw/:id/retry` | reads the link of a `needs_text` item again; 409 for any other state |
-| `GET /api/v1/sources` | the caller's sources and the kinds this service can read |
-| `GET /api/v1/internal/raw/:id` | service token (`Authorization: Bearer <INTERNAL_API_TOKEN>`): any item whole, with the documents' bodies |
-| `GET /api/v1/me` | `{ userId, allowed }` |
-| `GET /health/live`, `GET /health/ready` | ready: 503 without Postgres; RabbitMQ is reported, not required |
+| Method and path                                                 | Response                                                                                                                                                                                                                |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/intake` `{ items: [{ url?, text? }] }` (1 to 200) | 201 `{ run, items }`: one raw item per entry. With a text: `fetched`, revision 1, announced at once. Only a link: `queued` until its reader finishes                                                                    |
+| `POST /api/v1/intake/import` `{ file }`                         | the same for the parsed JSON of a file of the old format: a list, `{ items }`, `{ vacancies }` or one vacancy, each with `url`/`link` and `text`/`rawText`; other fields ignored; `skipped` counts entries with neither |
+| `GET /api/v1/runs`, `GET /api/v1/runs/:id`                      | the caller's runs (newest 50); one run with its items, without texts                                                                                                                                                    |
+| `GET /api/v1/raw?ids=a,b`                                       | the caller's items by id, without texts                                                                                                                                                                                 |
+| `GET /api/v1/raw/:id`                                           | one item with its text and the list of documents (kind, url, length)                                                                                                                                                    |
+| `POST /api/v1/raw/:id/text` `{ text }`                          | the person's text: revision + 1, announced; the same text again changes nothing; 409 while the link is being read                                                                                                       |
+| `POST /api/v1/raw/:id/retry`                                    | reads the link of a `needs_text` item again; 409 for any other state                                                                                                                                                    |
+| `GET /api/v1/sources`                                           | the caller's sources and the kinds this service can read                                                                                                                                                                |
+| `GET /api/v1/internal/raw/:id`                                  | service token (`Authorization: Bearer <INTERNAL_API_TOKEN>`): any item whole, with the documents' bodies                                                                                                                |
+| `GET /api/v1/me`                                                | `{ userId, allowed }`                                                                                                                                                                                                   |
+| `GET /health/live`, `GET /health/ready`                         | ready: 503 without Postgres; RabbitMQ is reported, not required                                                                                                                                                         |
 
 Error body: `{ code, message, details?, requestId }` as in every service of the platform (`VALIDATION_FAILED` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409, `PAYLOAD_TOO_LARGE` 413, `INTERNAL` 500, `UNAVAILABLE` 503, `TIMEOUT` 504).
 
@@ -77,18 +77,18 @@ A kind is an adapter (`src/sources/adapter.ts`: `kind`, `discover(input)` → ca
 
 Published through the outbox (`src/common/messaging/`, from nest-example) to the exchange `tailor-sources.events`:
 
-| Type | When | Payload |
-| --- | --- | --- |
+| Type                     | When                                                                            | Payload                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `sources.raw.created.v1` | a raw item has a new text (an intake with a text, a link read, a text attached) | `{ rawId, revision, sourceId, sourceKind, addedBy, textSha256 }`; the text is asked from `GET /api/v1/internal/raw/:id` |
 
 ## Database
 
-| Table | What |
-| --- | --- |
-| `sources` | a kind of input of a person or of everyone: `kind`, `owner_id`, `name`, `config` |
-| `runs` | one pass over a source: who started it, how many items |
-| `raw_items` | a vacancy as it came: `input` (link or text), `url`, `url_key`, `state`, `reason`, `reader`, `text`, `text_sha256`, `documents` (jsonb), `revision`, `added_by` |
-| `outbox`, `inbox` | the platform's event tables (nest-example) |
+| Table             | What                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sources`         | a kind of input of a person or of everyone: `kind`, `owner_id`, `name`, `config`                                                                                |
+| `runs`            | one pass over a source: who started it, how many items                                                                                                          |
+| `raw_items`       | a vacancy as it came: `input` (link or text), `url`, `url_key`, `state`, `reason`, `reader`, `text`, `text_sha256`, `documents` (jsonb), `revision`, `added_by` |
+| `outbox`, `inbox` | the platform's event tables (nest-example)                                                                                                                      |
 
 pg-boss keeps its jobs in the schema `pgboss` of the same database. Ids are UUID v7 made in code (`src/common/ids.ts`), so the migrations need no PostgreSQL 18 feature.
 
