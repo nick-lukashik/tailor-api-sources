@@ -1,6 +1,11 @@
+import { routeVacancyUrl } from './fetch-routes.js'
+
 /** Query params that only say where a click came from, never which vacancy. */
 const trackingParams = new Set([
     'gclid',
+    'gh_src',
+    'lever-source',
+    'lever-origin',
     'fbclid',
     'ref',
     'source',
@@ -14,7 +19,30 @@ const isTracking = (name: string) => {
 }
 
 /**
- * The key a vacancy link is found again by: scheme and host lowercased, no
+ * The one link of a job on a board with a public API, whatever page or query
+ * the person copied it with: Ashby's `/application` page, Lever's `/apply`,
+ * Greenhouse's embed or `gh_jid` on a company page all lead to the same job.
+ * Ids that the boards treat without case (Ashby, Lever) are lowercased.
+ */
+function boardKey(input: string): string | undefined {
+    const route = routeVacancyUrl(input)
+    switch (route.kind) {
+        case 'greenhouse':
+            return `https://boards.greenhouse.io/${route.board.toLowerCase()}/jobs/${route.jobId}`
+        case 'lever':
+            return `https://jobs.lever.co/${route.company.toLowerCase()}/${route.postingId.toLowerCase()}`
+        case 'ashby':
+            return `https://jobs.ashbyhq.com/${route.org.toLowerCase()}/${route.jobId.toLowerCase()}`
+        case 'workable':
+            return `https://apply.workable.com/${route.account.toLowerCase()}/j/${route.shortcode.toUpperCase()}`
+        default:
+            return undefined
+    }
+}
+
+/**
+ * The key a vacancy link is found again by: for a job board with a public API,
+ * the board's own link of the job (`boardKey`); else scheme and host lowercased, no
  * `www.`, no fragment, no credentials, no tracking params, the rest sorted, no
  * trailing slash. Only http and https; anything else throws.
  */
@@ -22,6 +50,8 @@ export function vacancyUrlKey(input: string): string {
     const url = new URL(input)
     const scheme = url.protocol.toLowerCase()
     if (scheme !== 'http:' && scheme !== 'https:') throw new Error(`not an http(s) link: ${scheme}`)
+    const board = boardKey(input)
+    if (board) return board
     const host = url.hostname.toLowerCase().replace(/^www\./, '')
     const port = url.port ? `:${url.port}` : ''
     const path = url.pathname.replace(/\/+$/, '')

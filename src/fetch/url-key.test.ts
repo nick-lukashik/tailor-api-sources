@@ -53,6 +53,41 @@ describe('vacancyUrlKey', () => {
         )
     })
 
+    it.each([
+        [
+            'https://jobs.ashbyhq.com/ElevenLabs/CE3D5A59-fb8c-482b-bc3f-60e44576c5e0?utm_medium=x&gh_src=y',
+            'https://jobs.ashbyhq.com/elevenlabs/ce3d5a59-fb8c-482b-bc3f-60e44576c5e0',
+        ],
+        [
+            'https://jobs.ashbyhq.com/elevenlabs/ce3d5a59-fb8c-482b-bc3f-60e44576c5e0/application',
+            'https://jobs.ashbyhq.com/elevenlabs/ce3d5a59-fb8c-482b-bc3f-60e44576c5e0',
+        ],
+        [
+            'https://jobs.lever.co/examplelabs/5ac21346-8e0c-4494-8e7a-3eb92ff77902/apply?lever-source=LinkedIn',
+            'https://jobs.lever.co/examplelabs/5ac21346-8e0c-4494-8e7a-3eb92ff77902',
+        ],
+        [
+            'https://job-boards.greenhouse.io/examplelabs/jobs/4012345?gh_src=abc',
+            'https://boards.greenhouse.io/examplelabs/jobs/4012345',
+        ],
+        [
+            'https://example.com/careers?gh_jid=4012345&for=examplelabs',
+            'https://boards.greenhouse.io/examplelabs/jobs/4012345',
+        ],
+        [
+            'https://apply.workable.com/examplelabs/j/abc123def4/',
+            'https://apply.workable.com/examplelabs/j/ABC123DEF4',
+        ],
+    ])('a board link %s → %s', (input, key) => {
+        expect(vacancyUrlKey(input)).toBe(key)
+    })
+
+    it('drops the tracking params of the boards on any page', () => {
+        expect(vacancyUrlKey('https://example.com/jobs/1?gh_src=a&lever-source=b&lever-origin=c')).toBe(
+            'https://example.com/jobs/1',
+        )
+    })
+
     it('keeps the scheme and the path case apart', () => {
         expect(vacancyUrlKey('http://example.com/a')).not.toBe(vacancyUrlKey('https://example.com/a'))
         expect(vacancyUrlKey('https://example.com/A')).not.toBe(vacancyUrlKey('https://example.com/a'))
