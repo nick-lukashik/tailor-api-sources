@@ -61,6 +61,32 @@ export async function connectBus(url: string) {
             })
             await channel.waitForConfirms()
         },
+        /**
+         * Empties these queues and their retry tiers, if they exist: events left
+         * by an earlier run (or another service's tests on the same vhost) must
+         * not reach a consumer while the tables are being truncated.
+         */
+        purge: async (queues: string[]) => {
+            for (const queue of queues)
+                for (const name of [
+                    queue,
+                    ...[
+                        0,
+                        1,
+                        2,
+                    ].map(tier => `${queue}.retry.${tier}`),
+                ]) {
+                    const probe = await connection.createChannel()
+                    probe.on('error', () => undefined)
+                    try {
+                        await probe.checkQueue(name)
+                        await probe.purgeQueue(name)
+                        await probe.close()
+                    } catch {
+                        // No such queue yet: nothing to purge; the channel is closed by the broker.
+                    }
+                }
+        },
         close: async () => {
             await channel.close().catch(() => undefined)
             await connection.close().catch(() => undefined)
