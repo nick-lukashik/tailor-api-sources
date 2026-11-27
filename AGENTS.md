@@ -21,7 +21,7 @@
 - `src/request-budget.ts`, `src/access/`: copied from `tailor-api-profile` (the per-route budget; `@TailorAccess()`, the open mode, `GET /me`).
 - `src/db/`: Drizzle schema, types, `migrate.ts`; `drizzle/`: SQL migrations and `meta/` (generated).
 - `src/fetch/`: reading a link. `fetch-http.ts` (`safeFetch`: public addresses only, time, size and redirect limits), `fetch-routes.ts` (which reader a link goes to), `readers.ts` (the text of each board's answer and of a page; `RawDocument`), `html.ts` (HTML to text, JSON-LD `JobPosting`), `link-reader.ts` (the reader as a Nest provider), `url-key.ts` (the key the same vacancy is found by).
-- `src/sources/`: `adapter.ts` (the interface of a kind of source and `SourceAdapters`), `manual/` (the `manual` adapter, the old file format), `sources.schemas.ts` (HTTP contract), `sources.repository.ts`, `sources.service.ts`, `sources.controller.ts` (people's routes and `/internal/raw/:id`), `fetch.job.ts` (`sources.fetch`), `sources.events.ts` (`sources.raw.created.v1`).
+- `src/sources/`: `adapter.ts` (the interface of a kind of source and `SourceAdapters`), `manual/` (the `manual` adapter), `sources.schemas.ts` (HTTP contract), `sources.repository.ts`, `sources.service.ts`, `sources.controller.ts` (people's routes and `/internal/raw/:id`), `fetch.job.ts` (`sources.fetch`), `sources.events.ts` (`sources.raw.created.v1`).
 - `test/`: integration tests; `harness.ts` starts the app in `token` mode with stand-ins for id-api (`identity.ts`) and the job boards (`sites.ts`), and listens to the bus (`bus.ts`). `fixtures/vacancy-sites.ts`: invented answers of the boards. Unit tests sit next to the code.
 
 ## Conventions

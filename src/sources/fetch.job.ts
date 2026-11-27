@@ -13,9 +13,9 @@ import type { Db, RawItemRow, Tx } from '../db/types.js'
 import { FETCH_TIMEOUT_MS, FetchError } from '../fetch/fetch-http.js'
 import type { ReadLink } from '../fetch/readers.js'
 import { SourceAdapters } from './adapter.js'
-import { TEXT_MAX } from './manual/old-format.js'
 import { rawCreatedV1 } from './sources.events.js'
 import { SourcesRepository } from './sources.repository.js'
+import { TEXT_MAX } from './sources.schemas.js'
 
 export const FETCH_QUEUE = 'sources.fetch'
 
