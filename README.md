@@ -41,6 +41,8 @@ Validated at start (`src/config/env.ts`); a bad or missing value stops the proce
 
 ## API
 
+The whole contract is `openapi.json` at the root (`pnpm openapi:write`; a unit test keeps it current), the same document `/openapi.json` serves.
+
 Prefix `/api`, version in the URI, `x-request-id` accepted or generated. People's routes need the `tailor` role (401 without a valid token, 403 without the role); a person sees only the runs and items they added. In the open mode every caller is `00000000-0000-7000-8000-000000000001`. The web reaches them through `tailor-api-gateway`.
 
 | Method and path                                                 | Response                                                                                                                                             |
