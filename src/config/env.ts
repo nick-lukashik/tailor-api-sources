@@ -1,8 +1,55 @@
-import type { z } from 'zod'
-import { baseEnvSchema, defineEnv, metricsEnvSchema, postgresEnvSchema } from '../common/config/define-env.js'
+import { z } from 'zod'
+import {
+    baseEnvSchema,
+    defineEnv,
+    metricsEnvSchema,
+    postgresEnvSchema,
+    rabbitEnvSchema,
+} from '../common/config/define-env.js'
+
+/** `token`: access tokens of id-api; `open`: no accounts, everyone is one local person. */
+export const accessModes = [
+    'token',
+    'open',
+] as const
 
 /** Every variable this service reads. Nothing else touches process.env. */
-export const envSchema = baseEnvSchema.extend(postgresEnvSchema.shape).extend(metricsEnvSchema.shape)
+export const envSchema = baseEnvSchema
+    .extend(postgresEnvSchema.shape)
+    .extend(rabbitEnvSchema.shape)
+    .extend(metricsEnvSchema.shape)
+    .extend({
+        /** `open` is for local stands and e2e only: no token is asked for. Refused in production. */
+        ACCESS_MODE: z.enum(accessModes).default('token'),
+        /** Access tokens of id-api (JWKS, issuer, audience). */
+        ID_JWKS_URL: z.url().default('http://id-api.prod.svc/.well-known/jwks.json'),
+        TOKEN_ISSUER: z.url().default('https://id.nick-lukashik.com'),
+        TOKEN_AUDIENCE: z.string().min(1).default('nick-lukashik'),
+        /** The token other services call `/api/v1/internal/*` with (the parser). */
+        INTERNAL_API_TOKEN: z.string().min(32, {
+            error: 'at least 32 characters',
+        }),
+        /** Tests only: a link may point at a private address (the stand-ins on 127.0.0.1). Refused in production. */
+        FETCH_ALLOW_PRIVATE: z.stringbool().default(false),
+        /** The public APIs of the job boards the readers ask; set only to point tests at stand-ins. */
+        FETCH_GREENHOUSE_URL: z.url().default('https://boards-api.greenhouse.io'),
+        FETCH_LEVER_API_URL: z.url().default('https://api.lever.co'),
+        FETCH_LEVER_JOBS_URL: z.url().default('https://jobs.lever.co'),
+        FETCH_ASHBY_URL: z.url().default('https://api.ashbyhq.com'),
+        FETCH_WORKABLE_URL: z.url().default('https://apply.workable.com'),
+    })
+    .refine(value => !(value.ACCESS_MODE === 'open' && value.NODE_ENV === 'production'), {
+        error: 'ACCESS_MODE=open is for local stands and tests only, never in production',
+        path: [
+            'ACCESS_MODE',
+        ],
+    })
+    .refine(value => !(value.FETCH_ALLOW_PRIVATE && value.NODE_ENV === 'production'), {
+        error: 'FETCH_ALLOW_PRIVATE is for tests only, never in production',
+        path: [
+            'FETCH_ALLOW_PRIVATE',
+        ],
+    })
 
 export type Env = z.output<typeof envSchema>
 

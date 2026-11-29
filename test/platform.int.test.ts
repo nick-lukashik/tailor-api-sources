@@ -19,12 +19,13 @@ describe('health, OpenAPI, metrics', () => {
         expect(res.headers['x-app-version']).toBe('test')
     })
 
-    it('ready reports Postgres', async () => {
+    it('ready reports Postgres and RabbitMQ', async () => {
         const res = await t.http().get('/health/ready')
         expect(res.status).toBe(200)
         expect(res.body.status).toBe('ok')
-        expect(Object.keys(res.body.info)).toEqual([
+        expect(Object.keys(res.body.info).sort()).toEqual([
             'postgres',
+            'rabbitmq',
         ])
     })
 
@@ -43,28 +44,38 @@ describe('health, OpenAPI, metrics', () => {
     it('serves the OpenAPI document generated from the Zod schemas', async () => {
         const res = await t.http().get('/openapi.json')
         expect(res.status).toBe(200)
-        expect(Object.keys(res.body.paths)).toEqual(
-            expect.arrayContaining([
-                '/api/v1/notes',
-                '/api/v1/notes/{id}',
-            ]),
-        )
-        expect(res.body.components.schemas.Note.required).toEqual([
-            'id',
-            'title',
-            'body',
-            'createdAt',
+        expect(res.body.info.title).toBe('tailor-api-sources')
+        expect(Object.keys(res.body.paths).sort()).toEqual([
+            '/api/v1/intake',
+            '/api/v1/intake/import',
+            '/api/v1/internal/raw/{id}',
+            '/api/v1/me',
+            '/api/v1/raw',
+            '/api/v1/raw/{id}',
+            '/api/v1/raw/{id}/retry',
+            '/api/v1/raw/{id}/text',
+            '/api/v1/runs',
+            '/api/v1/runs/{id}',
+            '/api/v1/sources',
         ])
-        expect(res.body.paths['/api/v1/notes'].post.requestBody.content['application/json'].schema).toEqual({
-            $ref: '#/components/schemas/CreateNote',
+        const { schemas } = res.body.components
+        expect(schemas.RawItem.required).toContain('state')
+        const { post } = res.body.paths['/api/v1/intake']
+        expect(post.requestBody.content['application/json'].schema).toEqual({
+            $ref: '#/components/schemas/Intake',
         })
+        expect(post.security).toEqual([
+            {
+                bearer: [],
+            },
+        ])
     })
 
     it('counts requests by route template', async () => {
-        await t.http().get('/api/v1/notes/01a19d24-0000-7000-8000-000000000000')
+        await t.http().get('/api/v1/runs/7')
         const scrape = await t.app.get(Metrics).scrape()
         expect(scrape).toMatch(
-            /http_server_requests_total\{method="GET",route="\/api\/v1\/notes\/:id",status_class="4xx"/,
+            /http_server_requests_total\{method="GET",route="\/api\/v1\/runs\/:id",status_class="4xx"/,
         )
     })
 

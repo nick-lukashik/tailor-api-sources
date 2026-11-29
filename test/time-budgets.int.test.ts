@@ -4,14 +4,13 @@ import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
 import { databaseFailure, PG_POOL } from '../src/common/database/database.js'
 import { dbConfig } from '../src/config/config.js'
-import { startApp, type TestApp } from './harness.js'
+import { OWNER, startApp, type TestApp } from './harness.js'
 
 const elapsedSince = (started: number) => performance.now() - started
 
 describe('Postgres time budgets', () => {
     let t: TestApp
     let pool: pg.Pool
-    let noteId: string
     const holder = () =>
         new pg.Client({
             connectionString: inject('databaseUrl'),
@@ -20,14 +19,21 @@ describe('Postgres time budgets', () => {
     beforeAll(async () => {
         t = await startApp()
         pool = t.app.get<pg.Pool>(PG_POOL)
-        const created = await t.http().post('/api/v1/notes').send({
-            title: 'locked',
+        const saved = await (await t.as()).post('/api/v1/intake').send({
+            items: [
+                {
+                    text: 'A posting',
+                },
+            ],
         })
-        noteId = created.body.id
+        expect(saved.status).toBe(201)
     })
     afterAll(async () => {
         await t?.close()
     })
+
+    const read = async () => (await t.as()).get('/api/v1/runs')
+    const touch = () => t.db.execute(sql`update runs set items = items where started_by = ${OWNER}`)
 
     it('sets the statement, lock and idle-in-transaction timeouts on every pool connection', async () => {
         const { rows } = await pool.query(
@@ -48,9 +54,9 @@ describe('Postgres time budgets', () => {
         try {
             // What a migration's ALTER TABLE holds: even plain reads wait for it.
             await migration.query('begin')
-            await migration.query('lock table notes in access exclusive mode')
+            await migration.query('lock table runs in access exclusive mode')
             const started = performance.now()
-            const res = await t.http().get(`/api/v1/notes/${noteId}`)
+            const res = await read()
             const elapsed = elapsedSince(started)
             expect(res.status).toBe(503)
             expect(res.body).toEqual({
@@ -69,7 +75,7 @@ describe('Postgres time budgets', () => {
                 reason: 'lock_timeout',
             }),
         ).toBeGreaterThanOrEqual(1)
-        const again = await t.http().get(`/api/v1/notes/${noteId}`)
+        const again = await read()
         expect(again.status).toBe(200)
         expect(pool.waitingCount).toBe(0)
     })
@@ -79,11 +85,11 @@ describe('Postgres time budgets', () => {
         await other.connect()
         try {
             await other.query('begin')
-            await other.query('select id from notes where id = $1 for update', [
-                noteId,
+            await other.query('select id from runs where started_by = $1 for update', [
+                OWNER,
             ])
             const started = performance.now()
-            const failure = await t.db.execute(sql`update notes set title = 'changed' where id = ${noteId}`).then(
+            const failure = await touch().then(
                 () => undefined,
                 (error: unknown) => databaseFailure(error),
             )
@@ -96,7 +102,7 @@ describe('Postgres time budgets', () => {
             await other.end()
         }
         // The connection went back to the pool in a usable state.
-        await expect(t.db.execute(sql`update notes set title = 'changed' where id = ${noteId}`)).resolves.toBeDefined()
+        await expect(touch()).resolves.toBeDefined()
     })
 
     it('answers 503 within about 2 s when no pool connection is free, then recovers', async () => {
@@ -111,7 +117,7 @@ describe('Postgres time budgets', () => {
         )
         try {
             const started = performance.now()
-            const res = await t.http().get(`/api/v1/notes/${noteId}`)
+            const res = await read()
             const elapsed = elapsedSince(started)
             expect(res.status).toBe(503)
             expect(res.body.message).toBe('Database is busy, retry later')
@@ -120,7 +126,7 @@ describe('Postgres time budgets', () => {
         } finally {
             for (const client of held) client.release()
         }
-        const again = await t.http().get(`/api/v1/notes/${noteId}`)
+        const again = await read()
         expect(again.status).toBe(200)
         expect(pool.totalCount).toBeLessThanOrEqual(max)
     })
