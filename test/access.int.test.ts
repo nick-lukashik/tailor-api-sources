@@ -49,6 +49,7 @@ describe('who may call', () => {
         expect((await t.internal().get(`/api/v1/internal/raw/${id}`)).status).toBe(404)
         // The service token is not a person.
         expect((await t.internal().get('/api/v1/runs')).status).toBe(401)
+        expect((await (await t.as()).post('/api/v1/internal/raw/reread').send({})).status).toBe(401)
     })
 })
 

@@ -9,6 +9,8 @@ export class FetchError extends Error {
     constructor(
         readonly code: string,
         readonly retryable: boolean,
+        /** How long the site asked to wait (`Retry-After` of a 429 or 503), when it said. */
+        readonly retryAfterMs?: number,
     ) {
         super(code)
         this.name = 'FetchError'
@@ -239,6 +241,7 @@ function hop(
 ): Promise<{
     status: number
     location: string | undefined
+    retryAfter: string | undefined
     contentType: string
     body: Buffer
 }> {
@@ -258,12 +261,14 @@ function hop(
             (res: IncomingMessage) => {
                 const status = res.statusCode ?? 0
                 const location = res.headers.location
+                const retryAfter = res.headers['retry-after']
                 const contentType = res.headers['content-type'] ?? ''
                 if (status < 200 || status >= 300) {
                     res.resume()
                     resolve({
                         status,
                         location,
+                        retryAfter,
                         contentType,
                         body: Buffer.alloc(0),
                     })
@@ -300,6 +305,7 @@ function hop(
                     resolve({
                         status,
                         location,
+                        retryAfter,
                         contentType,
                         body: Buffer.concat(chunks),
                     }),
@@ -315,6 +321,17 @@ function hop(
     })
 }
 
+/** `Retry-After` as milliseconds from `now`: delay-seconds or an HTTP date; undefined when absent or unreadable. */
+export function retryAfterMs(value: string | undefined, now = Date.now()): number | undefined {
+    const header = value?.trim()
+    if (!header) return undefined
+    if (/^\d{1,10}$/.test(header)) return Number(header) * 1000
+    // An HTTP date names its month; `Date.parse` alone takes `-5` for a year.
+    const date = /[a-z]{3}/i.test(header) ? Date.parse(header) : Number.NaN
+    if (Number.isNaN(date)) return undefined
+    return Math.max(0, date - now)
+}
+
 const isHttp = (url: URL) => url.protocol === 'http:' || url.protocol === 'https:'
 
 /** A host given as an IP literal is checked here: `http.request` does not look it up. */
@@ -328,7 +345,8 @@ function checkLiteralHost(url: URL, guard: FetchGuard) {
  * every host resolved once and refused when any of its addresses is not
  * public (the connection goes to the checked address), at most 5 redirects
  * (each checked the same way), 15 s for all of it, at most 5 MB of body.
- * A non-2xx status is `http_<status>`; 429 and 5xx are retryable.
+ * A non-2xx status is `http_<status>`; 429 and 5xx are retryable, a 429 or
+ * 503 with the `Retry-After` it gave.
  */
 export async function safeFetch(
     input: string,
@@ -377,7 +395,11 @@ export async function safeFetch(
             continue
         }
         if (response.status < 200 || response.status >= 300)
-            throw new FetchError(`http_${response.status}`, response.status === 429 || response.status >= 500)
+            throw new FetchError(
+                `http_${response.status}`,
+                response.status === 429 || response.status >= 500,
+                response.status === 429 || response.status === 503 ? retryAfterMs(response.retryAfter) : undefined,
+            )
         return {
             url: url.toString(),
             status: response.status,

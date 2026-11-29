@@ -340,3 +340,76 @@ export const plainJobPage = `<!doctype html><html><head><title>Job</title><scrip
 <form action="/search"><input name="q" placeholder="Search"></form>
 <footer>Privacy · Terms</footer>
 </body></html>`
+
+const LONG_DUTIES = [
+    'Design and run the order service in Node.js and PostgreSQL.',
+    'Keep the checkout fast and reliable for couriers across the EU.',
+    'Review code, mentor two engineers and write down what we decide.',
+].join(' ')
+
+/** t.me/examplejobs/42?embed=1&mode=tme: the embed view of a channel post. */
+export const telegramEmbedPage = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Example Jobs</title>
+<script>var x = 1</script></head><body class="widget_frame_base">
+<div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="examplejobs/42">
+  <div class="tgme_widget_message_user"><a href="https://t.me/examplejobs"><i class="tgme_widget_message_user_photo"></i></a></div>
+  <div class="tgme_widget_message_bubble">
+    <div class="tgme_widget_message_author accent_color"><a class="tgme_widget_message_owner_name" href="https://t.me/examplejobs"><span dir="auto">Example Jobs</span></a></div>
+    <div class="tgme_widget_message_text js-message_text" dir="auto">#hiring #nodejs<br/><br/><i class="emoji"><b>🔥</b></i> <b>Senior Node.js Engineer</b> at Example Labs&#33;<br/><br/>Remote, EU<br/><br/>${LONG_DUTIES}<br/><div class="inner">Apply: <a href="https://example.com/jobs/42">example.com/jobs/42</a></div></div>
+    <div class="tgme_widget_message_footer js-message_footer"><span class="tgme_widget_message_views">1.2K</span></div>
+  </div>
+</div></body></html>`
+
+/** The embed view of a post that does not exist. */
+export const telegramMissingEmbedPage = `<!DOCTYPE html><html><body class="widget_frame_base">
+<div class="tgme_widget_message_error" dir="auto">Post not found</div></body></html>`
+
+/** The embed view of a post with no text (a photo only). */
+export const telegramEmptyEmbedPage = `<!DOCTYPE html><html><body class="widget_frame_base">
+<div class="tgme_widget_message js-widget_message" data-post="examplejobs/43"><div class="tgme_widget_message_bubble">
+<div class="tgme_widget_message_photo_wrap"></div></div></div></body></html>`
+
+/** t.me/examplejobs/43: the plain page, the post in `og:description`. */
+export const telegramPlainPage = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta property="og:title" content="Example Jobs">
+<meta property="og:description" content="Backend Engineer at Example Labs &amp; friends
+Remote, EU
+
+${LONG_DUTIES}">
+</head><body><div class="tgme_page">Example Jobs</div></body></html>`
+
+/** jobs.ashbyhq.com/examplelabs/<id>: the page of an unlisted job, the job in the app data. */
+export const ashbyUnlistedJobId = '7c0f2a4e-0000-4000-8000-0000000000aa'
+export const ashbyJobPage = `<!DOCTYPE html><html><head><title>Platform Engineer @ Example Labs</title>
+<script nonce="n0">
+      window.__appData = {"environment":"production","organization":{"name":"Example Labs","hostedJobsPageSlug":"examplelabs"},"posting":{"id":"${ashbyUnlistedJobId}","title":"Platform Engineer","locationName":"Berlin","workplaceType":"Hybrid","employmentType":"FullTime","isListed":false,"descriptionHtml":"<p>Example Labs runs \\"{braces}\\" and builds tools for logistics.</p><ul><li>${LONG_DUTIES}</li></ul>","compensationTierSummary":"€70K – €90K"},"jobBoard":null};
+      // the app reads the data above
+</script></head><body><div id="root"></div></body></html>`
+
+/** <company>.bamboohr.com/careers/64/detail */
+export const bambooDetail = {
+    meta: {},
+    result: {
+        jobOpening: {
+            jobOpeningShareUrl: 'https://examplelabs.bamboohr.com/careers/64',
+            jobOpeningName: 'Senior Frontend Developer',
+            jobOpeningStatus: 'Open',
+            departmentLabel: 'Development',
+            employmentStatusLabel: 'Contractor',
+            location: {
+                city: 'Lisbon',
+                state: null,
+                postalCode: '1000',
+                addressCountry: 'Portugal',
+            },
+            description: `<p><strong>About us</strong></p><p>Example Labs builds tools for couriers.</p><ul><li>${LONG_DUTIES}</li></ul>`,
+            compensation: '€4,000 – €5,000 / month',
+            datePosted: '2026-10-01',
+            minimumExperience: 'Experienced',
+        },
+        formFields: {
+            firstName: {
+                isRequired: true,
+            },
+        },
+    },
+}

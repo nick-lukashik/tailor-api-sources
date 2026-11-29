@@ -28,8 +28,34 @@ export const FETCH_CONCURRENCY = 4
 /** A page that gives less text than this is not a vacancy: a cookie wall, a login page, an empty shell. */
 export const MIN_TEXT_LENGTH = 200
 
+/** Reads of a link that answers 429, the first one included, before it is left for the person. */
+export const THROTTLED_ATTEMPTS = 6
+
+const THROTTLE_BASE_SECONDS = 30
+const THROTTLE_MAX_SECONDS = 15 * 60
+
+/**
+ * The wait before the next read of a link that answered 429 for the
+ * `throttled`-th time (1, 2, …): 30 s doubling each time, ±20 % jitter, never
+ * shorter than the site's `Retry-After`, at most 15 minutes. Five waits come
+ * to about 15 minutes.
+ */
+export function throttleDelaySeconds(throttled: number, retryAfterMs?: number, random = Math.random): number {
+    const backoff = THROTTLE_BASE_SECONDS * 2 ** Math.max(0, throttled - 1) * (0.8 + 0.4 * random())
+    const asked = retryAfterMs === undefined ? 0 : retryAfterMs / 1000
+    return Math.ceil(Math.min(THROTTLE_MAX_SECONDS, Math.max(backoff, asked)))
+}
+
+/** The id of the n-th throttled read of an item, so a repeated handler does not queue it twice. */
+export function throttledJobId(rawId: string, throttled: number): string {
+    const hex = createHash('sha256').update(`${rawId}:throttled:${throttled}`).digest('hex')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 const payloadSchema = z.object({
     rawId: z.uuid(),
+    /** How many reads of this link answered 429 so far. */
+    throttled: z.number().int().min(0).max(THROTTLED_ATTEMPTS).optional(),
 })
 
 type Result = 'fetched' | 'needs_text' | 'retry' | 'skipped'
@@ -41,8 +67,10 @@ export const sha256 = (text: string) => createHash('sha256').update(text, 'utf8'
  * source's adapter. A text becomes revision + 1 with the `sources.raw.created.v1`
  * event in the same transaction. A link that cannot be read, or gives too
  * little, leaves the item in `needs_text` with the reason, and what was
- * received is kept. Timeouts, network errors, 429 and 5xx are retried on the
- * queue first.
+ * received is kept. Timeouts, network errors and 5xx are retried on the
+ * queue first (`retryLimit`); a 429 is read again later as a new job, up to
+ * `THROTTLED_ATTEMPTS` reads over about 15 minutes, honouring `Retry-After`.
+ * A closed vacancy (a final 404 or 410) is `needs_text` with the reason `gone`.
  */
 @Injectable()
 export class FetchJob implements OnModuleInit, OnApplicationBootstrap {
@@ -59,7 +87,7 @@ export class FetchJob implements OnModuleInit, OnApplicationBootstrap {
     ) {
         this.results = metrics.counter({
             name: 'sources_fetch_total',
-            help: 'Link reads by result (fetched, needs_text, retry, skipped) and reader (greenhouse, lever, ashby, workable, page, none).',
+            help: 'Link reads by result (fetched, needs_text, retry, skipped) and reader (greenhouse, lever, ashby, workable, telegram, bamboohr, page, none).',
             labelNames: [
                 'result',
                 'reader',
@@ -120,7 +148,7 @@ export class FetchJob implements OnModuleInit, OnApplicationBootstrap {
         })
         const payload = payloadSchema.safeParse(job.data)
         if (!payload.success) return none('skipped')
-        const { rawId } = payload.data
+        const { rawId, throttled = 0 } = payload.data
         const item = await this.repository.findItem(rawId)
         if (!item?.url || item.state !== 'queued') return none('skipped')
         const source = await this.repository.findSource(item.sourceId)
@@ -135,7 +163,31 @@ export class FetchJob implements OnModuleInit, OnApplicationBootstrap {
             read = await adapter.read(item.url, job.signal)
         } catch (error) {
             const failure = error instanceof FetchError ? error : undefined
-            if ((failure?.retryable ?? true) && job.retryCount < job.retryLimit) {
+            if (failure?.code === 'http_429' && throttled + 1 < THROTTLED_ATTEMPTS) {
+                const delay = throttleDelaySeconds(throttled + 1, failure.retryAfterMs)
+                await this.boss.send(
+                    FETCH_QUEUE,
+                    {
+                        rawId,
+                        throttled: throttled + 1,
+                    },
+                    {
+                        id: throttledJobId(rawId, throttled + 1),
+                        startAfter: delay,
+                    },
+                )
+                this.logger.warn(
+                    {
+                        jobId: job.id,
+                        rawId,
+                        throttled: throttled + 1,
+                        delaySeconds: delay,
+                    },
+                    'Link read throttled, reading later',
+                )
+                return none('retry')
+            }
+            if (failure?.code !== 'http_429' && (failure?.retryable ?? true) && job.retryCount < job.retryLimit) {
                 this.logger.warn(
                     {
                         jobId: job.id,

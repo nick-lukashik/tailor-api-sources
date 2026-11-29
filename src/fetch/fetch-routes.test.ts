@@ -58,6 +58,38 @@ describe('vacancy link routing', () => {
                 shortcode: 'AB12CD34EF',
             },
         ],
+        [
+            'https://t.me/examplejobs/42',
+            {
+                kind: 'telegram',
+                channel: 'examplejobs',
+                post: '42',
+            },
+        ],
+        [
+            'https://t.me/s/examplejobs/42?single',
+            {
+                kind: 'telegram',
+                channel: 'examplejobs',
+                post: '42',
+            },
+        ],
+        [
+            'https://telegram.me/example_jobs/7',
+            {
+                kind: 'telegram',
+                channel: 'example_jobs',
+                post: '7',
+            },
+        ],
+        [
+            'https://examplelabs.bamboohr.com/careers/64?source=feed',
+            {
+                kind: 'bamboohr',
+                company: 'examplelabs',
+                jobId: '64',
+            },
+        ],
     ])('routes %s', (url, route) => {
         expect(routeVacancyUrl(url)).toEqual(route)
     })
@@ -69,6 +101,15 @@ describe('vacancy link routing', () => {
         'https://jobs.lever.co/examplelabs',
         'https://apply.workable.com/examplelabs/',
         'https://evil.example.com/boards.greenhouse.io/examplelabs/jobs/1',
+        'https://t.me/examplejobs',
+        'https://t.me/c/1234567890/42',
+        'https://t.me/s/examplejobs',
+        'https://t.me/joinchat/AbCdEf',
+        'https://evil.example.com/t.me/examplejobs/42',
+        'https://examplelabs.bamboohr.com/careers',
+        'https://examplelabs.bamboohr.com/careers/not-a-number',
+        'https://bamboohr.com/careers/64',
+        'https://examplelabs.bamboohr.com.example.com/careers/64',
         'not a url',
     ])('reads %s as a page', url => {
         expect(routeVacancyUrl(url)).toEqual({

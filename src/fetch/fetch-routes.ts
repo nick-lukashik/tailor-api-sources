@@ -26,11 +26,24 @@ export type FetchRoute =
           shortcode: string
       }
     | {
+          /** A post of a public channel. */
+          kind: 'telegram'
+          channel: string
+          post: string
+      }
+    | {
+          kind: 'bamboohr'
+          company: string
+          jobId: string
+      }
+    | {
           kind: 'page'
       }
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 const NUMERIC = /^\d{1,20}$/
+/** A public channel's username; `c/<id>` (private) and `joinchat` links do not match. */
+const TELEGRAM_CHANNEL = /^[A-Za-z][A-Za-z0-9_]{3,63}$/
 
 const segments = (url: URL) =>
     url.pathname
@@ -48,7 +61,9 @@ const segments = (url: URL) =>
  * The reader of a link, in order: Greenhouse (`boards.greenhouse.io/<board>/jobs/<id>`,
  * `job-boards.greenhouse.io`, the embed with `for` and `token`, `gh_jid` anywhere),
  * Lever (`jobs.lever.co/<company>/<id>`), Ashby (`jobs.ashbyhq.com/<org>/<id>`),
- * Workable (`apply.workable.com/<account>/j/<shortcode>`), else the page.
+ * Workable (`apply.workable.com/<account>/j/<shortcode>`), a Telegram post
+ * (`t.me/<channel>/<post>`, `t.me/s/<channel>/<post>`), BambooHR
+ * (`<company>.bamboohr.com/careers/<id>`), else the page.
  */
 export function routeVacancyUrl(input: string): FetchRoute {
     let url: URL
@@ -122,6 +137,28 @@ export function routeVacancyUrl(input: string): FetchRoute {
                 kind: 'workable',
                 account,
                 shortcode,
+            }
+    }
+
+    if (host === 't.me' || host === 'telegram.me') {
+        const [first, ...rest] = path
+        const [channel, post] = first === 's' ? rest : path
+        if (channel && post && TELEGRAM_CHANNEL.test(channel) && NUMERIC.test(post))
+            return {
+                kind: 'telegram',
+                channel,
+                post,
+            }
+    }
+
+    const bamboo = /^([a-z0-9][a-z0-9-]{0,62})\.bamboohr\.com$/.exec(host)
+    if (bamboo?.[1] && bamboo[1] !== 'www' && bamboo[1] !== 'api') {
+        const [careers, jobId] = path
+        if (careers === 'careers' && jobId && NUMERIC.test(jobId))
+            return {
+                kind: 'bamboohr',
+                company: bamboo[1],
+                jobId,
             }
     }
 

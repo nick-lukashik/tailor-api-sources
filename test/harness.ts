@@ -111,6 +111,7 @@ export async function startApp(overrides: Record<string, string | undefined> = {
         /** Requests with the service token. */
         internal: () => ({
             get: (path: string) => http().get(path).set('authorization', `Bearer ${INTERNAL_TOKEN}`),
+            post: (path: string) => http().post(path).set('authorization', `Bearer ${INTERNAL_TOKEN}`),
         }),
         /** Sum of a metric's series that carry `labels` (0 when none). */
         metric: async (name: string, labels: Record<string, string> = {}) => {

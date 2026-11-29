@@ -70,7 +70,7 @@ export const rawItemSchema = z
         url: z.string().nullable(),
         urlKey: z.string().nullable(),
         state: z.enum(rawStates),
-        /** Why it needs a text: `http_403`, `not_found`, `no_content`, `timeout`, … */
+        /** Why it needs a text: `gone` (the vacancy is closed: 404 or 410), `http_403`, `no_content`, `too_short`, `timeout`, … */
         reason: z.string().nullable(),
         /** A reader of a link, or `text` for a text the person gave. */
         reader: z
@@ -211,3 +211,29 @@ export const sourceListSchema = z
     .meta({
         id: 'SourceList',
     })
+
+export const REREAD_DEFAULT_LIMIT = 200
+export const REREAD_MAX_LIMIT = 1000
+
+/** Which items that need a text to read again. */
+export const rereadSchema = z
+    .strictObject({
+        /** Only items with one of these reasons (`too_short`, `http_429`, …); all of them when absent. */
+        reasons: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+        /** At most this many items, the oldest first. */
+        limit: z.number().int().min(1).max(REREAD_MAX_LIMIT).default(REREAD_DEFAULT_LIMIT),
+    })
+    .meta({
+        id: 'Reread',
+    })
+export type Reread = z.output<typeof rereadSchema>
+
+export const rereadResultSchema = z
+    .object({
+        /** Items queued for a new read now. */
+        queued: z.number().int(),
+    })
+    .meta({
+        id: 'RereadResult',
+    })
+export type RereadResult = z.infer<typeof rereadResultSchema>

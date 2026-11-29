@@ -47,6 +47,7 @@ describe('health, OpenAPI, metrics', () => {
         expect(res.body.info.title).toBe('tailor-api-sources')
         expect(Object.keys(res.body.paths).sort()).toEqual([
             '/api/v1/intake',
+            '/api/v1/internal/raw/reread',
             '/api/v1/internal/raw/{id}',
             '/api/v1/me',
             '/api/v1/raw',

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type FetchGuard, isPublicAddress, publicOnly, safeFetch } from './fetch-http.js'
+import { FetchError, type FetchGuard, isPublicAddress, publicOnly, retryAfterMs, safeFetch } from './fetch-http.js'
 
 describe('public addresses', () => {
     it.each([
@@ -118,6 +118,10 @@ describe('safe fetch', () => {
             } else if (url === '/slow') {
                 res.setHeader('content-type', 'text/html')
                 res.write('<p>')
+            } else if (url === '/limited') {
+                res.statusCode = 429
+                res.setHeader('retry-after', '120')
+                res.end()
             } else if (url === '/busy') {
                 res.statusCode = 503
                 res.end()
@@ -216,5 +220,39 @@ describe('safe fetch', () => {
         expect(await failure(site('/missing'))).toBe('http_404')
         expect(await failure(site('/busy'))).toBe('http_503 retryable')
         expect(await failure('http://nowhere.example.org/')).toBe('dns_not_found')
+    })
+
+    it('gives a 429 with the wait the site asked for', async () => {
+        const error = await safeFetch(
+            site('/limited'),
+            {
+                accept: 'html',
+            },
+            guard,
+        ).catch((reason: unknown) => reason)
+        expect(error).toBeInstanceOf(FetchError)
+        expect(error).toMatchObject({
+            code: 'http_429',
+            retryable: true,
+            retryAfterMs: 120_000,
+        })
+    })
+})
+
+describe('Retry-After', () => {
+    const now = Date.parse('2026-11-01T10:00:00Z')
+
+    it('reads delay-seconds and an HTTP date', () => {
+        expect(retryAfterMs('30', now)).toBe(30_000)
+        expect(retryAfterMs(' 0 ', now)).toBe(0)
+        expect(retryAfterMs('Sun, 01 Nov 2026 10:02:00 GMT', now)).toBe(120_000)
+        expect(retryAfterMs('Sun, 01 Nov 2026 09:00:00 GMT', now)).toBe(0)
+    })
+
+    it('gives nothing for an absent or unreadable header', () => {
+        expect(retryAfterMs(undefined, now)).toBeUndefined()
+        expect(retryAfterMs('', now)).toBeUndefined()
+        expect(retryAfterMs('soon', now)).toBeUndefined()
+        expect(retryAfterMs('-5', now)).toBeUndefined()
     })
 })

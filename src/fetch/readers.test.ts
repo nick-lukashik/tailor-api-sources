@@ -1,21 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import {
     ashbyBoard,
+    ashbyJobPage,
+    ashbyUnlistedJobId,
+    bambooDetail,
     greenhouseJob,
     jobPostingPage,
     leverPosting,
     plainJobPage,
+    telegramEmbedPage,
+    telegramEmptyEmbedPage,
+    telegramMissingEmbedPage,
+    telegramPlainPage,
     workableJob,
 } from '../../test/fixtures/vacancy-sites.js'
 import { FetchError } from './fetch-http.js'
 import {
     ashbyJob,
+    ashbyPageJob,
+    bambooText,
     greenhouseBoardOf,
     greenhouseText,
     leverText,
     pageVacancyText,
     RAW_DOCUMENT_MAX,
     rawDocument,
+    telegramEmbedText,
+    telegramPageText,
+    telegramPostMissing,
+    windowData,
     workableText,
 } from './readers.js'
 
@@ -64,6 +77,99 @@ describe('texts of the job boards', () => {
 
     it('refuses an answer of another shape', () => {
         expect(() => ashbyJob({}, 'x', 'y')).toThrow(FetchError)
+    })
+})
+
+describe('Ashby job page', () => {
+    it('takes an unlisted job from the app data, with the company name and the pay line', () => {
+        const { text, job } = ashbyPageJob(ashbyJobPage, 'examplelabs', ashbyUnlistedJobId.toUpperCase())
+        expect(text.split('\n').slice(0, 3)).toEqual([
+            'Platform Engineer',
+            'Example Labs',
+            'Berlin, Hybrid, FullTime',
+        ])
+        expect(text).toContain('Example Labs runs "{braces}" and builds tools for logistics.')
+        expect(text).toContain('Compensation: €70K – €90K')
+        expect(job).toMatchObject({
+            isListed: false,
+        })
+    })
+
+    it('is gone when the data has another job or none, and a bad answer without the data', () => {
+        const gone = (html: string) => {
+            try {
+                ashbyPageJob(html, 'examplelabs', ashbyUnlistedJobId)
+                return 'ok'
+            } catch (error) {
+                return (error as FetchError).code
+            }
+        }
+        expect(gone(ashbyJobPage.replace(ashbyUnlistedJobId, '00000000-0000-4000-8000-000000000000'))).toBe('gone')
+        expect(gone('<script>window.__appData = {"posting":null};</script>')).toBe('gone')
+        expect(gone('<html><body>Loading</body></html>')).toBe('bad_response')
+    })
+
+    it('reads the object a page assigns, braces and quotes in strings included', () => {
+        expect(windowData('<script>window.__x = {"a":"}{\\"","b":{"c":1}};</script>', '__x')).toEqual({
+            a: '}{"',
+            b: {
+                c: 1,
+            },
+        })
+        expect(windowData('<script>window.__x = {"a":</script>', '__x')).toBeUndefined()
+        expect(windowData('<script>window.__y = {}</script>', '__x')).toBeUndefined()
+    })
+})
+
+describe('Telegram post', () => {
+    it('takes the text of the embed view with its line breaks, under the channel name', () => {
+        const text = telegramEmbedText(telegramEmbedPage, 'examplejobs')
+        const lines = text.split('\n')
+        expect(lines[0]).toBe('Example Jobs')
+        expect(lines).toContain('🔥 Senior Node.js Engineer at Example Labs!')
+        expect(lines).toContain('Remote, EU')
+        expect(text).toContain('Apply: example.com/jobs/42')
+        expect(text).not.toContain('1.2K')
+        expect(text.length).toBeGreaterThan(200)
+    })
+
+    it('has no text in a view without one, and knows a missing post', () => {
+        expect(telegramEmbedText(telegramEmptyEmbedPage, 'examplejobs')).toBe('')
+        expect(telegramPostMissing(telegramMissingEmbedPage)).toBe(true)
+        expect(telegramPostMissing(telegramEmbedPage)).toBe(false)
+    })
+
+    it('falls back to the og:description of the plain page', () => {
+        const text = telegramPageText(telegramPlainPage, 'examplejobs')
+        expect(text.split('\n').slice(0, 4)).toEqual([
+            'Example Jobs',
+            '',
+            'Backend Engineer at Example Labs & friends',
+            'Remote, EU',
+        ])
+        expect(telegramPageText('<html><head></head></html>', 'examplejobs')).toBe('')
+    })
+})
+
+describe('BambooHR posting', () => {
+    it('the title, place and kind over the description, the pay and the experience', () => {
+        const text = bambooText(bambooDetail, 'examplelabs')
+        expect(text.split('\n').slice(0, 3)).toEqual([
+            'Senior Frontend Developer',
+            'examplelabs',
+            'Lisbon, Portugal, Contractor',
+        ])
+        expect(text).toContain('Example Labs builds tools for couriers.')
+        expect(text).toContain('Compensation: €4,000 – €5,000 / month')
+        expect(text).toContain('Experience: Experienced')
+        expect(() =>
+            bambooText(
+                {
+                    result: {},
+                },
+                'examplelabs',
+            ),
+        ).toThrow(FetchError)
     })
 })
 

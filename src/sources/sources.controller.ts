@@ -11,11 +11,14 @@ import {
     type Intake,
     intakeSchema,
     type RawListQuery,
+    type Reread,
     rawItemFullSchema,
     rawItemSchema,
     rawItemTextSchema,
     rawListQuerySchema,
     rawListSchema,
+    rereadResultSchema,
+    rereadSchema,
     runListSchema,
     runWithItemsSchema,
     sourceListSchema,
@@ -179,7 +182,7 @@ export class SourcesController {
     }
 }
 
-/** For the parser, with this service's token: a raw item whole. */
+/** For other services, with this service's token: a raw item whole (the parser), reading links again. */
 @ApiTags('internal')
 @Controller('internal')
 @Internal()
@@ -196,5 +199,25 @@ export class InternalSourcesController {
     @ApiErrors(401, 404)
     item(@Param('id', uuid()) id: string) {
         return this.service.full(id)
+    }
+
+    @Post('raw/reread')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Read again the links that need a text, by reason (service token)',
+        description:
+            'Queues a new read of each item in `needs_text` that has a link, the oldest first, up to `limit`. An item already queued is not queued twice.',
+    })
+    @ApiOkResponse({
+        standardSchema: rereadResultSchema,
+    })
+    @ApiErrors(400, 401)
+    reread(
+        @Body({
+            schema: rereadSchema,
+        })
+        body: Reread,
+    ) {
+        return this.service.reread(body)
     }
 }
