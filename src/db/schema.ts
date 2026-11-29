@@ -44,7 +44,7 @@ export const runs = pgTable(
         startedBy: uuid('started_by'),
         /** How many raw items the run made. */
         items: integer('items').notNull(),
-        /** Entries of an imported file that had neither a link nor a text: not raw items, only counted. */
+        /** Unused since the file import went (D-166): always 0; to be dropped by a later migration. */
         skipped: integer('skipped').notNull().default(0),
         createdAt: at('created_at').notNull().defaultNow(),
     },

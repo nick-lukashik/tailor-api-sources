@@ -9,7 +9,6 @@ import { vacancyUrlKey } from '../fetch/url-key.js'
 import { type Candidate, SourceAdapters } from './adapter.js'
 import { FetchJob, rawCreated, sha256 } from './fetch.job.js'
 import { MANUAL_KIND } from './manual/manual.adapter.js'
-import { readOldFormat } from './manual/old-format.js'
 import { SourcesRepository } from './sources.repository.js'
 import {
     INTAKE_MAX_ITEMS,
@@ -37,7 +36,6 @@ const toRun = (row: RunRow) => ({
     sourceId: row.sourceId,
     startedBy: row.startedBy,
     items: row.items,
-    skipped: row.skipped,
     createdAt: row.createdAt.toISOString(),
 })
 
@@ -76,13 +74,13 @@ export class SourcesService {
     ) {}
 
     /** A person adds vacancies by hand: links, texts, or both. */
-    async intake(userId: string, input: Candidate[], skipped?: number): Promise<RunWithItems> {
+    async intake(userId: string, input: Candidate[]): Promise<RunWithItems> {
         const adapter = this.adapters.get(MANUAL_KIND)
         if (!adapter) throw new Error('no manual adapter')
         const candidates = await adapter.discover(input)
         const result = await this.db.transaction(async tx => {
             const source = await this.repository.ensureSource(tx, MANUAL_KIND, userId, MANUAL_SOURCE_NAME)
-            const run = await this.repository.insertRun(tx, source.id, userId, candidates.length, skipped ?? 0)
+            const run = await this.repository.insertRun(tx, source.id, userId, candidates.length)
             const rows = await this.repository.insertItems(
                 tx,
                 candidates.map((candidate, position): NewRawItem => {
@@ -118,29 +116,7 @@ export class SourcesService {
         return {
             run: toRun(result.run),
             items: result.rows.sort((a, b) => a.position - b.position).map(toRawItem),
-            ...(skipped === undefined
-                ? {}
-                : {
-                      skipped,
-                  }),
         }
-    }
-
-    /** The vacancies of a JSON file of the old format. */
-    async importFile(userId: string, file: unknown): Promise<RunWithItems> {
-        const read = readOldFormat(file)
-        const problem = (message: string) =>
-            new AppError('VALIDATION_FAILED', 'Request validation failed', [
-                {
-                    path: 'file',
-                    message,
-                },
-            ])
-        if (!read) throw problem('Not a vacancy file: a list, { items }, { vacancies } or one vacancy with url or text')
-        if (read.candidates.length === 0) throw problem('No vacancy in the file has a link or a text')
-        if (read.candidates.length > INTAKE_MAX_ITEMS)
-            throw problem(`At most ${INTAKE_MAX_ITEMS} vacancies in one file`)
-        return this.intake(userId, read.candidates, read.skipped)
     }
 
     async runs(userId: string) {

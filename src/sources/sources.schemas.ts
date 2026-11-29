@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { readers } from '../fetch/readers.js'
-import { TEXT_MAX } from './manual/old-format.js'
+
+/** A text longer than this is cut: no posting is. */
+export const TEXT_MAX = 100_000
 
 /** The API contract of sources; OpenAPI is generated from these schemas. */
 
@@ -43,16 +45,6 @@ export const intakeSchema = z
         id: 'Intake',
     })
 export type Intake = z.output<typeof intakeSchema>
-
-export const importSchema = z
-    .strictObject({
-        /** The parsed JSON of the file: a list, `{ items }`, `{ vacancies }` or one vacancy with `url` and `text`. */
-        file: z.unknown(),
-    })
-    .meta({
-        id: 'IntakeImport',
-    })
-export type IntakeImport = z.output<typeof importSchema>
 
 export const attachTextSchema = z
     .strictObject({
@@ -150,8 +142,6 @@ export const runSchema = z
         sourceId: z.uuid(),
         startedBy: z.uuid().nullable(),
         items: z.number().int(),
-        /** Entries of an imported file that had neither a link nor a text (0 for other runs). */
-        skipped: z.number().int(),
         createdAt: z.iso.datetime(),
     })
     .meta({
@@ -163,8 +153,6 @@ export const runWithItemsSchema = z
         run: runSchema,
         /** In the order they were given. */
         items: z.array(rawItemSchema),
-        /** The same as `run.skipped`, for an import (kept for the callers of step 1.2). */
-        skipped: z.number().int().optional(),
     })
     .meta({
         id: 'RunWithItems',

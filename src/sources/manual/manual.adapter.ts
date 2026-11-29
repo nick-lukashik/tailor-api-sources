@@ -5,7 +5,7 @@ import type { Candidate, SourceAdapter } from '../adapter.js'
 
 export const MANUAL_KIND = 'manual'
 
-/** What a person adds by hand: links and pasted texts, one by one, in a batch or from a file. */
+/** What a person adds by hand: links and pasted texts, one by one or in a batch. */
 @Injectable()
 export class ManualAdapter implements SourceAdapter<Candidate[]> {
     readonly kind = MANUAL_KIND

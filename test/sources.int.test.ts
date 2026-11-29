@@ -259,44 +259,6 @@ describe('intake of vacancies added by hand', () => {
         expect(refused.body.code).toBe('CONFLICT')
     })
 
-    it('imports a file of the old format and counts the entries it skipped', async () => {
-        const res = await (await t.as()).post('/api/v1/intake/import').send({
-            file: {
-                items: [
-                    {
-                        url: 'https://jobs.example.com/a',
-                        text: POSTING,
-                        title: 'ignored',
-                    },
-                    {
-                        note: 'nothing to read',
-                    },
-                ],
-            },
-        })
-        expect(res.status).toBe(201)
-        expect(res.body.skipped).toBe(1)
-        expect(res.body.run.skipped).toBe(1)
-        // The run keeps the count for later reads.
-        expect((await (await t.as()).get(`/api/v1/runs/${res.body.run.id}`)).body.run.skipped).toBe(1)
-        expect(res.body.items).toMatchObject([
-            {
-                input: 'text',
-                url: 'https://jobs.example.com/a',
-                state: 'fetched',
-            },
-        ])
-        const bad = await (await t.as()).post('/api/v1/intake/import').send({
-            file: 'not a file',
-        })
-        expect(bad.status).toBe(400)
-        expect(bad.body.details).toMatchObject([
-            {
-                path: 'file',
-            },
-        ])
-    })
-
     it('validates the intake: an empty entry, an unknown field, a link that is not http', async () => {
         const send = async (items: unknown[]) =>
             (await t.as()).post('/api/v1/intake').send({

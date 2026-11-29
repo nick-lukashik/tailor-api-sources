@@ -9,8 +9,6 @@ import {
     type AttachText,
     attachTextSchema,
     type Intake,
-    type IntakeImport,
-    importSchema,
     intakeSchema,
     type RawListQuery,
     rawItemFullSchema,
@@ -68,26 +66,6 @@ export class SourcesController {
                     : {}),
             })),
         )
-    }
-
-    @Post('intake/import')
-    @ApiOperation({
-        summary: 'Add the vacancies of a JSON file of the old format',
-        description:
-            'The file is a list of vacancies, `{ items }`, `{ vacancies }` or one vacancy; each has `url` (or `link`) and `text` (or `rawText`). Other fields are ignored. Entries with neither are skipped and counted.',
-    })
-    @ApiCreatedResponse({
-        standardSchema: runWithItemsSchema,
-    })
-    @ApiErrors(400, 401, 403, 413)
-    import(
-        @Caller() caller: AccessClaims,
-        @Body({
-            schema: importSchema,
-        })
-        body: IntakeImport,
-    ) {
-        return this.service.importFile(caller.userId, body.file)
     }
 
     @Get('runs')
