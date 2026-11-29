@@ -17,6 +17,8 @@ import {
     type RawItemText,
     type RawListQuery,
     type RawState,
+    type Reread,
+    type RereadResult,
     type RunWithItems,
 } from './sources.schemas.js'
 
@@ -209,6 +211,24 @@ export class SourcesService {
             return queued
         })
         return toRawItem(row)
+    }
+
+    /**
+     * Reads again the links that wait for a text (for a better reader, or
+     * after a site's limit): each matching item is queued once, in one
+     * transaction with its job; a second call finds them queued and skips them.
+     */
+    async reread(request: Reread): Promise<RereadResult> {
+        const queued = await this.db.transaction(async tx => {
+            const rows = await this.repository.waitingForText(tx, request.reasons, request.limit)
+            const ids = rows.map(row => row.id)
+            await this.repository.requeue(tx, ids)
+            await this.fetchJob.request(tx, ids)
+            return ids.length
+        })
+        return {
+            queued,
+        }
     }
 
     async sources(userId: string) {

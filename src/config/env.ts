@@ -37,6 +37,16 @@ export const envSchema = baseEnvSchema
         FETCH_LEVER_JOBS_URL: z.url().default('https://jobs.lever.co'),
         FETCH_ASHBY_URL: z.url().default('https://api.ashbyhq.com'),
         FETCH_WORKABLE_URL: z.url().default('https://apply.workable.com'),
+        /** The job pages of Ashby, read for a job that is not on the public board. */
+        FETCH_ASHBY_JOBS_URL: z.url().default('https://jobs.ashbyhq.com'),
+        FETCH_TELEGRAM_URL: z.url().default('https://t.me'),
+        /** `{company}` is replaced with the company's subdomain. */
+        FETCH_BAMBOOHR_URL: z
+            .string()
+            .refine(value => value.includes('{company}') && URL.canParse(value.replace('{company}', 'example')), {
+                error: 'a URL with {company}',
+            })
+            .default('https://{company}.bamboohr.com'),
     })
     .refine(value => !(value.ACCESS_MODE === 'open' && value.NODE_ENV === 'production'), {
         error: 'ACCESS_MODE=open is for local stands and tests only, never in production',

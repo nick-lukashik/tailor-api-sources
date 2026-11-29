@@ -45,4 +45,7 @@ export const fetchConfig = registerAs('fetch', () => ({
     leverJobsUrl: base(env().FETCH_LEVER_JOBS_URL),
     ashbyUrl: base(env().FETCH_ASHBY_URL),
     workableUrl: base(env().FETCH_WORKABLE_URL),
+    ashbyJobsUrl: base(env().FETCH_ASHBY_JOBS_URL),
+    telegramUrl: base(env().FETCH_TELEGRAM_URL),
+    bamboohrUrl: base(env().FETCH_BAMBOOHR_URL),
 }))

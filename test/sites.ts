@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 export type SiteReply = {
     status?: number
     contentType?: string
+    headers?: Record<string, string>
     body: string
 }
 
@@ -25,6 +26,7 @@ export async function startSites() {
         }
         response.statusCode = reply.status ?? 200
         response.setHeader('content-type', reply.contentType ?? 'application/json')
+        for (const [name, value] of Object.entries(reply.headers ?? {})) response.setHeader(name, value)
         response.end(reply.body)
     })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -62,6 +64,9 @@ export async function startSites() {
             FETCH_LEVER_JOBS_URL: `${url}/lever-jobs`,
             FETCH_ASHBY_URL: `${url}/ashby`,
             FETCH_WORKABLE_URL: `${url}/workable`,
+            FETCH_ASHBY_JOBS_URL: `${url}/ashby-jobs`,
+            FETCH_TELEGRAM_URL: `${url}/telegram`,
+            FETCH_BAMBOOHR_URL: `${url}/bamboohr/{company}`,
         }),
         close: () =>
             new Promise<void>(resolve => {

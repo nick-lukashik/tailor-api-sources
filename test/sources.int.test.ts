@@ -1,5 +1,9 @@
+import { sql } from 'drizzle-orm'
+import type { PgBoss } from 'pg-boss'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { greenhouseJob, leverApplyPage, leverPosting } from './fixtures/vacancy-sites.js'
+import { PG_BOSS } from '../src/common/jobs/jobs.module.js'
+import { FETCH_QUEUE, THROTTLED_ATTEMPTS } from '../src/sources/fetch.job.js'
+import { greenhouseJob, leverApplyPage, leverPosting, telegramEmbedPage } from './fixtures/vacancy-sites.js'
 import { eventually, OWNER, startApp, type TestApp } from './harness.js'
 
 const STRANGER = '019a5f00-0000-7000-8000-00000000b002'
@@ -243,7 +247,7 @@ describe('intake of vacancies added by hand', () => {
         const first = await settled(items[0]?.id ?? '')
         expect(first).toMatchObject({
             state: 'needs_text',
-            reason: 'http_404',
+            reason: 'gone',
         })
         t.sites.html('/later', PAGE)
         const retried = await (await t.as()).post(`/api/v1/raw/${first.id}/retry`)
@@ -257,6 +261,155 @@ describe('intake of vacancies added by hand', () => {
         const refused = await (await t.as()).post(`/api/v1/raw/${items[1]?.id}/retry`)
         expect(refused.status).toBe(409)
         expect(refused.body.code).toBe('CONFLICT')
+    })
+
+    it('reads a Telegram post from its embed view', async () => {
+        t.sites.html('/telegram/examplejobs/42?embed=1&mode=tme', telegramEmbedPage)
+        const { items } = await intake([
+            {
+                url: 'https://t.me/examplejobs/42',
+            },
+        ])
+        expect(await settled(items[0]?.id ?? '')).toMatchObject({
+            state: 'fetched',
+            reader: 'telegram',
+            revision: 1,
+            documents: [
+                {
+                    kind: 'telegram.embed',
+                },
+            ],
+        })
+    })
+
+    it('reads a link that answers 429 again later, and leaves it after the last attempt', async () => {
+        t.sites.on('/limited', {
+            status: 429,
+            contentType: 'text/plain',
+            headers: {
+                'retry-after': '1',
+            },
+            body: 'slow down',
+        })
+        const { items } = await intake([
+            {
+                url: `${t.sites.url}/limited`,
+            },
+        ])
+        const id = items[0]?.id ?? ''
+        const later = await eventually(async () => {
+            const result = await t.db.execute<{
+                waitSeconds: number
+            }>(
+                sql`select extract(epoch from start_after - created_on)::float as "waitSeconds" from pgboss.job
+                    where name = ${FETCH_QUEUE} and data->>'rawId' = ${id} and data->>'throttled' = '1'`,
+            )
+            return result.rows[0]
+        })
+        // 30 s ± 20 %: the site's 1 s is shorter than the backoff.
+        expect(later.waitSeconds).toBeGreaterThan(20)
+        expect(later.waitSeconds).toBeLessThan(40)
+        expect((await item(id)).state).toBe('queued')
+
+        // The last attempt: no more reads, the person is asked for the text.
+        await t.db.execute(sql`delete from pgboss.job where name = ${FETCH_QUEUE} and data->>'rawId' = ${id}`)
+        await t.app.get<PgBoss>(PG_BOSS).send(FETCH_QUEUE, {
+            rawId: id,
+            throttled: THROTTLED_ATTEMPTS - 1,
+        })
+        expect(await settled(id)).toMatchObject({
+            state: 'needs_text',
+            reason: 'http_429',
+        })
+        const requests = t.sites.requests.filter(path => path === '/limited')
+        expect(requests).toHaveLength(2)
+    })
+
+    it('reads again the links that need a text, by reason, each item once', async () => {
+        t.sites.html('/short', '<html><body><main>Loading…</main></body></html>')
+        const { items } = await intake([
+            {
+                url: `${t.sites.url}/short`,
+            },
+            {
+                url: `${t.sites.url}/removed`,
+            },
+        ])
+        const short = await settled(items[0]?.id ?? '')
+        const removed = await settled(items[1]?.id ?? '')
+        expect(short.reason).toBe('too_short')
+        expect(removed.reason).toBe('gone')
+        t.sites.html('/short', PAGE)
+        // Earlier tests of this file leave items too: the route reads every person's.
+        const waiting = await t.db.execute<{
+            count: number
+        }>(sql`select count(*)::int as count from raw_items where state = 'needs_text' and reason = 'too_short'`)
+
+        expect((await t.http().post('/api/v1/internal/raw/reread').send({})).status).toBe(401)
+        expect(
+            (
+                await t.internal().post('/api/v1/internal/raw/reread').send({
+                    limit: 0,
+                })
+            ).status,
+        ).toBe(400)
+        const first = await t
+            .internal()
+            .post('/api/v1/internal/raw/reread')
+            .send({
+                reasons: [
+                    'too_short',
+                ],
+            })
+        expect(first.status).toBe(200)
+        expect(first.body).toEqual({
+            queued: waiting.rows[0]?.count,
+        })
+        const again = await t
+            .internal()
+            .post('/api/v1/internal/raw/reread')
+            .send({
+                reasons: [
+                    'too_short',
+                ],
+            })
+        expect(again.body).toEqual({
+            queued: 0,
+        })
+        expect(await settled(short.id)).toMatchObject({
+            state: 'fetched',
+            reader: 'page',
+            revision: 1,
+        })
+        expect((await item(removed.id)).state).toBe('needs_text')
+
+        // An item whose text the person gave is not read again.
+        const attached = await (await t.as()).post(`/api/v1/raw/${removed.id}/text`).send({
+            text: POSTING,
+        })
+        expect(attached.status).toBe(200)
+        const others = await t.db.execute<{
+            count: number
+        }>(sql`select count(*)::int as count from raw_items where state = 'needs_text' and reason = 'gone'`)
+        expect(
+            (
+                await t
+                    .internal()
+                    .post('/api/v1/internal/raw/reread')
+                    .send({
+                        reasons: [
+                            'gone',
+                        ],
+                    })
+            ).body,
+        ).toEqual({
+            queued: others.rows[0]?.count,
+        })
+        expect(await item(removed.id)).toMatchObject({
+            state: 'fetched',
+            reader: 'text',
+            revision: 1,
+        })
     })
 
     it('validates the intake: an empty entry, an unknown field, a link that is not http', async () => {

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import { DB } from '../common/database/database.js'
 import { uuidv7 } from '../common/ids.js'
 import { rawItems, runs, sources } from '../db/schema.js'
@@ -92,6 +92,43 @@ export class SourcesRepository {
             .where(and(eq(rawItems.addedBy, addedBy), eq(rawItems.state, state)))
             .orderBy(desc(rawItems.updatedAt), desc(rawItems.id))
             .limit(limit)
+    }
+
+    /**
+     * Links waiting for a text (with one of `reasons` when given), the oldest
+     * first, locked; items locked by another change are skipped. An item whose
+     * text the person gave is never among them.
+     */
+    waitingForText(tx: Tx, reasons: string[] | undefined, limit: number): Promise<RawItemRow[]> {
+        return tx
+            .select()
+            .from(rawItems)
+            .where(
+                and(
+                    eq(rawItems.state, 'needs_text'),
+                    isNotNull(rawItems.url),
+                    or(isNull(rawItems.reader), ne(rawItems.reader, 'text')),
+                    reasons ? inArray(rawItems.reason, reasons) : undefined,
+                ),
+            )
+            .orderBy(asc(rawItems.updatedAt), asc(rawItems.id))
+            .limit(limit)
+            .for('update', {
+                skipLocked: true,
+            })
+    }
+
+    /** Items back to `queued` for their reader. */
+    async requeue(tx: Tx, ids: string[]): Promise<void> {
+        if (ids.length === 0) return
+        await tx
+            .update(rawItems)
+            .set({
+                state: 'queued',
+                reason: null,
+                updatedAt: new Date(),
+            })
+            .where(and(inArray(rawItems.id, ids), eq(rawItems.state, 'needs_text')))
     }
 
     /** The item locked for a change of its state. */

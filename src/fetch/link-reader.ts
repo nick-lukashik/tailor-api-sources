@@ -2,9 +2,12 @@ import { Inject, Injectable } from '@nestjs/common'
 import type { ConfigType } from '@nestjs/config'
 import { fetchConfig } from '../config/config.js'
 import { FetchError, type FetchedResponse, type FetchGuard, jsonOf, publicOnly, safeFetch } from './fetch-http.js'
-import { routeVacancyUrl } from './fetch-routes.js'
+import { type FetchRoute, routeVacancyUrl } from './fetch-routes.js'
+import { HostLimiter } from './host-limiter.js'
 import {
     ashbyJob,
+    ashbyPageJob,
+    bambooText,
     greenhouseBoardOf,
     greenhouseText,
     leverText,
@@ -12,6 +15,9 @@ import {
     type RawDocument,
     type ReadLink,
     rawDocument,
+    telegramEmbedText,
+    telegramPageText,
+    telegramPostMissing,
     workableText,
 } from './readers.js'
 
@@ -20,16 +26,31 @@ const isPage = (response: FetchedResponse) =>
 
 const path = (...parts: string[]) => parts.map(encodeURIComponent).join('/')
 
+const hostOf = (url: string) => {
+    try {
+        return new URL(url).hostname
+    } catch {
+        return ''
+    }
+}
+
+/** A final 404 or 410: the vacancy is closed or removed. */
+const isGone = (error: unknown) =>
+    error instanceof FetchError && (error.code === 'http_404' || error.code === 'http_410' || error.code === 'gone')
+
 /**
  * Reads a vacancy link: the public API of its job board when the link is one
- * (Greenhouse, Lever, Ashby, Workable), else the page itself. Every request
- * goes through `safeFetch` (public addresses only, 15 s, 5 MB, 5 redirects).
- * What was received is returned next to the text. An extra document that
- * cannot be read (the apply page of Lever, the form of Workable) is left out.
+ * (Greenhouse, Lever, Ashby, Workable, BambooHR), the embed view of a Telegram
+ * post, else the page itself. Every request goes through `safeFetch` (public
+ * addresses only, 15 s, 5 MB, 5 redirects), at most `HOST_CONCURRENCY` at a
+ * time to one host. What was received is returned next to the text. An extra
+ * document that cannot be read (the apply page of Lever, the form of Workable)
+ * is left out. A final 404 or 410 is `gone`.
  */
 @Injectable()
 export class LinkReader {
     private readonly guard: FetchGuard
+    private readonly limiter = new HostLimiter()
 
     constructor(@Inject(fetchConfig.KEY) private readonly config: ConfigType<typeof fetchConfig>) {
         this.guard = config.allowPrivate
@@ -41,7 +62,15 @@ export class LinkReader {
     }
 
     async read(url: string, signal?: AbortSignal): Promise<ReadLink> {
-        const route = routeVacancyUrl(url)
+        try {
+            return await this.byRoute(url, routeVacancyUrl(url), signal)
+        } catch (error) {
+            if (isGone(error)) throw new FetchError('gone', false)
+            throw error
+        }
+    }
+
+    private async byRoute(url: string, route: FetchRoute, signal?: AbortSignal): Promise<ReadLink> {
         switch (route.kind) {
             case 'greenhouse':
                 return this.greenhouse(route.board, route.jobId, signal)
@@ -66,18 +95,8 @@ export class LinkReader {
                     ],
                 }
             }
-            case 'ashby': {
-                const api = `${this.config.ashbyUrl}/posting-api/job-board/${path(route.org)}?includeCompensation=true`
-                const board = await this.json(api, signal)
-                const { text, job } = ashbyJob(board.data, route.org, route.jobId)
-                return {
-                    reader: 'ashby',
-                    text,
-                    documents: [
-                        rawDocument('ashby.job', api, 'json', JSON.stringify(job)),
-                    ],
-                }
-            }
+            case 'ashby':
+                return this.ashby(route.org, route.jobId, signal)
             case 'workable': {
                 const api = `${this.config.workableUrl}/api/v2/accounts/${path(route.account)}/jobs/${path(route.shortcode)}`
                 const job = await this.json(api, signal)
@@ -93,8 +112,79 @@ export class LinkReader {
                     ],
                 }
             }
+            case 'telegram':
+                return this.telegram(route.channel, route.post, signal)
+            case 'bamboohr': {
+                const api = `${this.config.bamboohrUrl.replace('{company}', route.company)}/careers/${path(route.jobId)}/detail`
+                const detail = await this.json(api, signal)
+                return {
+                    reader: 'bamboohr',
+                    text: bambooText(detail.data, route.company),
+                    documents: [
+                        rawDocument('bamboohr.detail', api, 'json', detail.body),
+                    ],
+                }
+            }
             case 'page':
                 return this.fromPage(await this.page(url, signal))
+        }
+    }
+
+    /** The job on the public board; one that is not there (unlisted) from its page. */
+    private async ashby(org: string, jobId: string, signal?: AbortSignal): Promise<ReadLink> {
+        const api = `${this.config.ashbyUrl}/posting-api/job-board/${path(org)}?includeCompensation=true`
+        let found: ReturnType<typeof ashbyJob> | undefined
+        try {
+            found = ashbyJob((await this.json(api, signal)).data, org, jobId)
+        } catch (error) {
+            if (!(error instanceof FetchError && (error.code === 'not_found' || error.code === 'http_404'))) throw error
+        }
+        if (found)
+            return {
+                reader: 'ashby',
+                text: found.text,
+                documents: [
+                    rawDocument('ashby.job', api, 'json', JSON.stringify(found.job)),
+                ],
+            }
+        const pageUrl = `${this.config.ashbyJobsUrl}/${path(org, jobId)}`
+        const page = await this.page(pageUrl, signal)
+        const { text, job } = ashbyPageJob(page.body, org, jobId)
+        return {
+            reader: 'ashby',
+            text,
+            documents: [
+                rawDocument('ashby.job', pageUrl, 'json', JSON.stringify(job)),
+            ],
+        }
+    }
+
+    /** The post from the embed view; when that has no text, the `og:description` of the plain page. */
+    private async telegram(channel: string, post: string, signal?: AbortSignal): Promise<ReadLink> {
+        const postUrl = `${this.config.telegramUrl}/${path(channel, post)}`
+        const embedUrl = `${postUrl}?embed=1&mode=tme`
+        const embed = await this.page(embedUrl, signal)
+        if (telegramPostMissing(embed.body)) throw new FetchError('gone', false)
+        const documents = [
+            rawDocument('telegram.embed', embedUrl, 'html', embed.body),
+        ]
+        const text = telegramEmbedText(embed.body, channel)
+        if (text)
+            return {
+                reader: 'telegram',
+                text,
+                documents,
+            }
+        const plain = await this.optional(async () =>
+            rawDocument('telegram.page', postUrl, 'html', (await this.page(postUrl, signal)).body),
+        )
+        return {
+            reader: 'telegram',
+            text: plain[0] ? telegramPageText(plain[0].body, channel) : '',
+            documents: [
+                ...documents,
+                ...plain,
+            ],
         }
     }
 
@@ -121,29 +211,31 @@ export class LinkReader {
     }
 
     private async json(url: string, signal?: AbortSignal) {
-        const response = await safeFetch(
-            url,
-            {
-                accept: 'json',
-                signal,
-            },
-            this.guard,
-        )
+        const response = await this.fetch(url, 'json', signal)
         return {
             body: response.body,
             data: jsonOf(response),
         }
     }
 
-    private async page(url: string, signal?: AbortSignal) {
-        const response = await safeFetch(
-            url,
-            {
-                accept: 'html',
-                signal,
-            },
-            this.guard,
+    private fetch(url: string, accept: 'json' | 'html', signal?: AbortSignal) {
+        return this.limiter.run(
+            hostOf(url),
+            () =>
+                safeFetch(
+                    url,
+                    {
+                        accept,
+                        signal,
+                    },
+                    this.guard,
+                ),
+            signal,
         )
+    }
+
+    private async page(url: string, signal?: AbortSignal) {
+        const response = await this.fetch(url, 'html', signal)
         if (!isPage(response)) throw new FetchError('unsupported_type', false)
         return response
     }

@@ -954,6 +954,89 @@
           "internal"
         ]
       }
+    },
+    "/api/v1/internal/raw/reread": {
+      "post": {
+        "description": "Queues a new read of each item in `needs_text` that has a link, the oldest first, up to `limit`. An item already queued is not queued twice.",
+        "operationId": "InternalSourcesController_reread_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reread"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RereadResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid access token, or no service token on an internal route (UNAUTHORIZED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (INTERNAL)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency (Postgres, the identity keys) busy, over its time budget or down, retry later (UNAVAILABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Request over its 10 s budget (TIMEOUT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read again the links that need a text, by reason (service token)",
+        "tags": [
+          "internal"
+        ]
+      }
     }
   },
   "info": {
@@ -1198,6 +1281,8 @@
               "lever",
               "ashby",
               "workable",
+              "telegram",
+              "bamboohr",
               "page",
               "text"
             ]
@@ -1341,6 +1426,8 @@
               "lever",
               "ashby",
               "workable",
+              "telegram",
+              "bamboohr",
               "page",
               "text"
             ]
@@ -1560,6 +1647,8 @@
               "lever",
               "ashby",
               "workable",
+              "telegram",
+              "bamboohr",
               "page",
               "text"
             ]
@@ -1650,6 +1739,42 @@
           "sourceKind",
           "text",
           "documents"
+        ],
+        "additionalProperties": false
+      },
+      "Reread": {
+        "type": "object",
+        "properties": {
+          "reasons": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "limit": {
+            "default": 200,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "additionalProperties": false
+      },
+      "RereadResult": {
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "queued"
         ],
         "additionalProperties": false
       }
