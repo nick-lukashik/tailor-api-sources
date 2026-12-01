@@ -120,6 +120,13 @@ export class PageBrowser implements OnApplicationShutdown {
             if (error instanceof FetchError) throw error
             if (signal?.aborted) throw new FetchError('aborted', true)
             const timeout = error instanceof Error && error.name === 'TimeoutError'
+            if (!timeout)
+                this.logger.warn(
+                    {
+                        err: error,
+                    },
+                    'Browser failed on a page',
+                )
             throw new FetchError(timeout ? 'browser_timeout' : 'browser_failed', false)
         } finally {
             signal?.removeEventListener('abort', abort)
