@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { vacancyUrlKey } from './url-key.js'
+import { httpsLink, vacancyUrlKey } from './url-key.js'
 
 describe('vacancyUrlKey', () => {
     it.each([
@@ -29,7 +29,7 @@ describe('vacancyUrlKey', () => {
         ],
         [
             'http://example.com:8080/Jobs/One',
-            'http://example.com:8080/Jobs/One',
+            'https://example.com:8080/Jobs/One',
         ],
         [
             'https://example.com:443/jobs',
@@ -88,8 +88,8 @@ describe('vacancyUrlKey', () => {
         )
     })
 
-    it('keeps the scheme and the path case apart', () => {
-        expect(vacancyUrlKey('http://example.com/a')).not.toBe(vacancyUrlKey('https://example.com/a'))
+    it('takes http and https as one link, and keeps the path case apart', () => {
+        expect(vacancyUrlKey('http://example.com/a')).toBe(vacancyUrlKey('https://example.com/a'))
         expect(vacancyUrlKey('https://example.com/A')).not.toBe(vacancyUrlKey('https://example.com/a'))
     })
 
@@ -97,5 +97,12 @@ describe('vacancyUrlKey', () => {
         expect(() => vacancyUrlKey('ftp://example.com/jobs')).toThrow()
         expect(() => vacancyUrlKey('javascript:alert(1)')).toThrow()
         expect(() => vacancyUrlKey('not a link')).toThrow()
+    })
+
+    it('takes an http link as https, port 80 dropped', () => {
+        expect(httpsLink('http://example.com/jobs/1?a=b')).toBe('https://example.com/jobs/1?a=b')
+        expect(httpsLink('HTTP://example.com:80/jobs')).toBe('https://example.com/jobs')
+        expect(httpsLink('https://example.com/jobs')).toBe('https://example.com/jobs')
+        expect(httpsLink('http://127.0.0.1:4100/jobs')).toBe('http://127.0.0.1:4100/jobs')
     })
 })

@@ -31,6 +31,11 @@ export const envSchema = baseEnvSchema
         }),
         /** Tests only: a link may point at a private address (the stand-ins on 127.0.0.1). Refused in production. */
         FETCH_ALLOW_PRIVATE: z.stringbool().default(false),
+        /**
+         * Pages that show the vacancy only through their scripts are drawn by Chromium (patchright, D-185).
+         * Needs the browser in the image (`Dockerfile`) or `pnpm exec patchright install --only-shell chromium`.
+         */
+        BROWSER_ENABLED: z.stringbool().default(true),
         /** The public APIs of the job boards the readers ask; set only to point tests at stand-ins. */
         FETCH_GREENHOUSE_URL: z.url().default('https://boards-api.greenhouse.io'),
         FETCH_LEVER_API_URL: z.url().default('https://api.lever.co'),

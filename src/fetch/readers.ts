@@ -11,6 +11,7 @@ export const readers = [
     'telegram',
     'bamboohr',
     'page',
+    'browser',
 ] as const
 export type Reader = (typeof readers)[number]
 
@@ -22,7 +23,8 @@ export type Reader = (typeof readers)[number]
 export type RawDocument = {
     /**
      * `<reader>.<what>`: `greenhouse.job`, `lever.posting`, `lever.apply-page`, `ashby.job`, `workable.job`,
-     * `workable.form`, `telegram.embed`, `telegram.page`, `bamboohr.detail`, `page.html`.
+     * `workable.form`, `telegram.embed`, `telegram.page`, `bamboohr.detail`, `page.html`, `browser.html` (the page
+     * after its scripts ran).
      */
     kind: string
     url: string
@@ -31,6 +33,9 @@ export type RawDocument = {
     /** True when the body was cut at `RAW_DOCUMENT_MAX` characters. */
     truncated: boolean
 }
+
+/** A page that gives less text than this is not a vacancy: a cookie wall, a login page, an empty shell. */
+export const MIN_TEXT_LENGTH = 200
 
 /**
  * A document is kept up to this many characters: as much as a read may bring,

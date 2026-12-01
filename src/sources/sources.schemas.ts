@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { readers } from '../fetch/readers.js'
+import { httpsLink } from '../fetch/url-key.js'
 
 /** A text longer than this is cut: no posting is. */
 export const TEXT_MAX = 100_000
@@ -21,11 +22,13 @@ export type RawState = (typeof rawStates)[number]
 // Strict: an unknown or misspelled field is a client error, not silently dropped.
 export const intakeItemSchema = z
     .strictObject({
+        /** An `http://` link is taken as `https://`: pods reach the web on 443 only. */
         url: z
             .url({
                 protocol: /^https?$/,
             })
             .max(2048)
+            .transform(httpsLink)
             .optional(),
         /** Raw, unformatted: whatever was copied from the page. Blank counts as none. */
         text: z.string().trim().max(TEXT_MAX).default(''),

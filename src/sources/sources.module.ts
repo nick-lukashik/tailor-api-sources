@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { PageBrowser } from '../fetch/browser.js'
 import { LinkReader } from '../fetch/link-reader.js'
 import { SourceAdapters } from './adapter.js'
 import { FetchJob } from './fetch.job.js'
@@ -17,6 +18,7 @@ import { SourcesService } from './sources.service.js'
         InternalSourcesController,
     ],
     providers: [
+        PageBrowser,
         LinkReader,
         ManualAdapter,
         {

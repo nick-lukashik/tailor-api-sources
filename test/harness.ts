@@ -48,6 +48,7 @@ export async function startApp(overrides: Record<string, string | undefined> = {
         TOKEN_ISSUER: ISSUER,
         TOKEN_AUDIENCE: AUDIENCE,
         INTERNAL_API_TOKEN: INTERNAL_TOKEN,
+        BROWSER_ENABLED: 'false',
         ...sites.env(),
     })
     for (const [name, value] of Object.entries(overrides)) {

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { ConfigType } from '@nestjs/config'
 import { fetchConfig } from '../config/config.js'
+import { PageBrowser } from './browser.js'
 import { FetchError, type FetchedResponse, type FetchGuard, jsonOf, publicOnly, safeFetch } from './fetch-http.js'
 import { type FetchRoute, routeVacancyUrl } from './fetch-routes.js'
 import { HostLimiter } from './host-limiter.js'
@@ -11,6 +12,7 @@ import {
     greenhouseBoardOf,
     greenhouseText,
     leverText,
+    MIN_TEXT_LENGTH,
     pageVacancyText,
     type RawDocument,
     type ReadLink,
@@ -38,6 +40,19 @@ const hostOf = (url: string) => {
 const isGone = (error: unknown) =>
     error instanceof FetchError && (error.code === 'http_404' || error.code === 'http_410' || error.code === 'gone')
 
+/** Links that are pages, not a board's API: the browser may draw them when the plain read gives nothing. */
+const drawable = (route: FetchRoute) => route.kind === 'page' || route.kind === 'greenhouse-embed'
+
+/** A refusal a browser may not get: 401, 403 and the like, not a closed page (404, 410) or "slow down" (429). */
+const refused = (error: unknown) =>
+    error instanceof FetchError
+    && /^http_4\d\d$/.test(error.code)
+    && ![
+        'http_404',
+        'http_410',
+        'http_429',
+    ].includes(error.code)
+
 /**
  * Reads a vacancy link: the public API of its job board when the link is one
  * (Greenhouse, Lever, Ashby, Workable, BambooHR), the embed view of a Telegram
@@ -45,14 +60,20 @@ const isGone = (error: unknown) =>
  * addresses only, 15 s, 5 MB, 5 redirects), at most `HOST_CONCURRENCY` at a
  * time to one host. What was received is returned next to the text. An extra
  * document that cannot be read (the apply page of Lever, the form of Workable)
- * is left out. A final 404 or 410 is `gone`.
+ * is left out. A final 404 or 410 is `gone`. A page (not a board's API) that
+ * gives less than `MIN_TEXT_LENGTH` of text or refuses with a 4xx is drawn
+ * once more by the browser (`PageBrowser`), and its text is taken when it is
+ * longer; when the browser fails too, the plain read's result stands.
  */
 @Injectable()
 export class LinkReader {
     private readonly guard: FetchGuard
     private readonly limiter = new HostLimiter()
 
-    constructor(@Inject(fetchConfig.KEY) private readonly config: ConfigType<typeof fetchConfig>) {
+    constructor(
+        @Inject(fetchConfig.KEY) private readonly config: ConfigType<typeof fetchConfig>,
+        private readonly browser: PageBrowser,
+    ) {
         this.guard = config.allowPrivate
             ? {
                   ...publicOnly,
@@ -62,10 +83,43 @@ export class LinkReader {
     }
 
     async read(url: string, signal?: AbortSignal): Promise<ReadLink> {
+        const route = routeVacancyUrl(url)
         try {
-            return await this.byRoute(url, routeVacancyUrl(url), signal)
+            const read = await this.byRoute(url, route, signal)
+            if (!drawable(route) || read.text.length >= MIN_TEXT_LENGTH) return read
+            const drawn = await this.drawn(url, route, signal)
+            return drawn && drawn.text.length > read.text.length ? drawn : read
         } catch (error) {
             if (isGone(error)) throw new FetchError('gone', false)
+            if (drawable(route) && refused(error)) {
+                const drawn = await this.drawn(url, route, signal)
+                if (drawn?.text) return drawn
+            }
+            throw error
+        }
+    }
+
+    /**
+     * The page as the browser draws it: a Greenhouse board found in the drawn
+     * page is read through its API, else the page's text. Undefined when the
+     * browser could not draw it; a page it finds closed is `gone`.
+     */
+    private async drawn(url: string, route: FetchRoute, signal?: AbortSignal): Promise<ReadLink | undefined> {
+        if (!this.browser.enabled) return undefined
+        try {
+            const page = await this.browser.render(url, signal)
+            const board = route.kind === 'greenhouse-embed' ? greenhouseBoardOf(page.html) : undefined
+            if (board && route.kind === 'greenhouse-embed') return await this.greenhouse(board, route.jobId, signal)
+            return {
+                reader: 'browser',
+                text: pageVacancyText(page.html),
+                documents: [
+                    rawDocument('browser.html', page.url, 'html', page.html),
+                ],
+            }
+        } catch (error) {
+            if (isGone(error)) throw new FetchError('gone', false)
+            if (error instanceof FetchError) return undefined
             throw error
         }
     }

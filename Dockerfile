@@ -47,6 +47,13 @@ ENV NODE_ENV=production \
 COPY package.json ./
 COPY drizzle ./drizzle
 COPY --from=prod-deps /app/node_modules ./node_modules
+# Chromium's headless shell for patchright (D-185) and the system libraries it needs,
+# of the version the installed patchright pins. HOME: the non-root user has none, and
+# Chromium writes its profile there (/tmp is the only writable place).
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    HOME=/tmp
+RUN node node_modules/patchright/cli.js install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
 COPY --from=build /app/dist ./dist
 USER 10001:10001
 EXPOSE 3000 9464
