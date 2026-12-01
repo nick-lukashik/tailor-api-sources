@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { ConfigType } from '@nestjs/config'
 import { fetchConfig } from '../config/config.js'
 import { PageBrowser } from './browser.js'
@@ -69,6 +69,7 @@ const refused = (error: unknown) =>
 export class LinkReader {
     private readonly guard: FetchGuard
     private readonly limiter = new HostLimiter()
+    private readonly logger = new Logger(LinkReader.name)
 
     constructor(
         @Inject(fetchConfig.KEY) private readonly config: ConfigType<typeof fetchConfig>,
@@ -119,8 +120,15 @@ export class LinkReader {
             }
         } catch (error) {
             if (isGone(error)) throw new FetchError('gone', false)
-            if (error instanceof FetchError) return undefined
-            throw error
+            if (!(error instanceof FetchError)) throw error
+            this.logger.warn(
+                {
+                    host: hostOf(url),
+                    code: error.code,
+                },
+                'Browser could not draw the page',
+            )
+            return undefined
         }
     }
 
