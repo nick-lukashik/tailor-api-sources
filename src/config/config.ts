@@ -38,6 +38,11 @@ export const internalConfig = registerAs('internal', () => ({
     token: env().INTERNAL_API_TOKEN,
 }))
 
+export const browserConfig = registerAs('browser', () => ({
+    enabled: env().BROWSER_ENABLED,
+    allowPrivate: env().FETCH_ALLOW_PRIVATE,
+}))
+
 export const fetchConfig = registerAs('fetch', () => ({
     allowPrivate: env().FETCH_ALLOW_PRIVATE,
     greenhouseUrl: base(env().FETCH_GREENHOUSE_URL),

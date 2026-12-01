@@ -10,6 +10,7 @@ import {
     telegramMissingEmbedPage,
     telegramPlainPage,
 } from '../../test/fixtures/vacancy-sites.js'
+import type { PageBrowser, RenderedPage } from './browser.js'
 import { FetchError } from './fetch-http.js'
 import { HOST_CONCURRENCY } from './host-limiter.js'
 import { LinkReader } from './link-reader.js'
@@ -29,6 +30,18 @@ describe('LinkReader', () => {
     let active = 0
     let peak = 0
     let reader: LinkReader
+    /** What the stand-in browser draws for a link; a link not here fails as Chromium would. */
+    const drawn = new Map<string, RenderedPage | FetchError>()
+    const rendered: string[] = []
+    const browser = {
+        enabled: true,
+        render: async (url: string) => {
+            rendered.push(url)
+            const page = drawn.get(url) ?? new FetchError('browser_failed', false)
+            if (page instanceof FetchError) throw page
+            return page
+        },
+    } as unknown as PageBrowser
 
     beforeAll(async () => {
         server = createServer((req, res) => {
@@ -49,17 +62,20 @@ describe('LinkReader', () => {
         const address = server.address()
         if (!address || typeof address === 'string') throw new Error('no address')
         base = `http://127.0.0.1:${address.port}`
-        reader = new LinkReader({
-            allowPrivate: true,
-            greenhouseUrl: `${base}/greenhouse`,
-            leverApiUrl: `${base}/lever-api`,
-            leverJobsUrl: `${base}/lever-jobs`,
-            ashbyUrl: `${base}/ashby`,
-            ashbyJobsUrl: `${base}/ashby-jobs`,
-            workableUrl: `${base}/workable`,
-            telegramUrl: `${base}/telegram`,
-            bamboohrUrl: `${base}/bamboohr/{company}`,
-        })
+        reader = new LinkReader(
+            {
+                allowPrivate: true,
+                greenhouseUrl: `${base}/greenhouse`,
+                leverApiUrl: `${base}/lever-api`,
+                leverJobsUrl: `${base}/lever-jobs`,
+                ashbyUrl: `${base}/ashby`,
+                ashbyJobsUrl: `${base}/ashby-jobs`,
+                workableUrl: `${base}/workable`,
+                telegramUrl: `${base}/telegram`,
+                bamboohrUrl: `${base}/bamboohr/{company}`,
+            },
+            browser,
+        )
     })
     afterAll(async () => {
         server.closeAllConnections()
@@ -67,6 +83,8 @@ describe('LinkReader', () => {
     })
     beforeEach(() => {
         routes.clear()
+        drawn.clear()
+        rendered.length = 0
         peak = 0
     })
 
@@ -173,5 +191,73 @@ describe('LinkReader', () => {
         )
         expect(reads.every(read => read.reader === 'page')).toBe(true)
         expect(peak).toBe(HOST_CONCURRENCY)
+    })
+
+    const vacancyHtml = (text: string) =>
+        `<html><body><main><h1>Backend Engineer</h1><p>${text}</p></main></body></html>`
+
+    it('draws a page whose plain read gives too little, and takes the longer text', async () => {
+        routes.set('/app-shell', {
+            body: '<html><body><div id="root"></div></body></html>',
+        })
+        drawn.set(`${base}/app-shell`, {
+            url: `${base}/app-shell`,
+            html: vacancyHtml('Example Labs builds tools for remote teams. '.repeat(10)),
+        })
+        const read = await reader.read(`${base}/app-shell`)
+        expect(read.reader).toBe('browser')
+        expect(read.text).toContain('Example Labs builds tools for remote teams.')
+        expect(read.documents).toMatchObject([
+            {
+                kind: 'browser.html',
+                format: 'html',
+            },
+        ])
+    })
+
+    it('keeps the plain read when the browser fails or gives no more', async () => {
+        routes.set('/short', {
+            body: vacancyHtml('Short.'),
+        })
+        const read = await reader.read(`${base}/short`)
+        expect(read.reader).toBe('page')
+        expect(rendered).toEqual([
+            `${base}/short`,
+        ])
+    })
+
+    it('draws a page that refuses the plain read; a refusal of both stays', async () => {
+        routes.set('/forbidden', {
+            status: 403,
+        })
+        routes.set('/forbidden-too', {
+            status: 403,
+        })
+        drawn.set(`${base}/forbidden`, {
+            url: `${base}/forbidden`,
+            html: vacancyHtml('Example Labs hires a backend engineer. '.repeat(10)),
+        })
+        drawn.set(`${base}/forbidden-too`, new FetchError('http_403', false))
+        expect((await reader.read(`${base}/forbidden`)).reader).toBe('browser')
+        expect(await codeOf(`${base}/forbidden-too`)).toBe('http_403')
+    })
+
+    it('calls a page the browser finds closed gone, and never draws a board API or a 429', async () => {
+        routes.set('/empty', {
+            body: '<html><body></body></html>',
+        })
+        drawn.set(`${base}/empty`, new FetchError('gone', false))
+        routes.set('/busy', {
+            status: 429,
+        })
+        expect(await codeOf(`${base}/empty`)).toBe('gone')
+        expect(await codeOf(`${base}/busy`)).toBe('http_429')
+        routes.set('/bamboohr/examplelabs/careers/66/detail', {
+            status: 403,
+        })
+        expect(await codeOf('https://examplelabs.bamboohr.com/careers/66')).toBe('http_403')
+        expect(rendered).toEqual([
+            `${base}/empty`,
+        ])
     })
 })

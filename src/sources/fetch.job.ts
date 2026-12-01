@@ -10,8 +10,9 @@ import { enqueueEvent } from '../common/messaging/outbox.js'
 import { OutboxRelay } from '../common/messaging/outbox-relay.js'
 import { Metrics } from '../common/metrics/metrics.js'
 import type { Db, RawItemRow, Tx } from '../db/types.js'
+import { BROWSER_LOAD_MS, BROWSER_SETTLE_MS } from '../fetch/browser.js'
 import { FETCH_TIMEOUT_MS, FetchError } from '../fetch/fetch-http.js'
-import type { ReadLink } from '../fetch/readers.js'
+import { MIN_TEXT_LENGTH, type ReadLink } from '../fetch/readers.js'
 import { SourceAdapters } from './adapter.js'
 import { rawCreatedV1 } from './sources.events.js'
 import { SourcesRepository } from './sources.repository.js'
@@ -19,14 +20,16 @@ import { TEXT_MAX } from './sources.schemas.js'
 
 export const FETCH_QUEUE = 'sources.fetch'
 
-/** Two or three requests of 15 s each, plus the write. */
-const EXPIRE_SECONDS = (3 * FETCH_TIMEOUT_MS) / 1000 + 30
-
 /** Links a pod reads at once. */
 export const FETCH_CONCURRENCY = 4
 
-/** A page that gives less text than this is not a vacancy: a cookie wall, a login page, an empty shell. */
-export const MIN_TEXT_LENGTH = 200
+export { MIN_TEXT_LENGTH }
+
+/**
+ * Two or three requests of 15 s each, then the browser: its own page and the
+ * pages of the other reads of the pod ahead of it (one at a time), plus the write.
+ */
+const EXPIRE_SECONDS = (3 * FETCH_TIMEOUT_MS + FETCH_CONCURRENCY * (BROWSER_LOAD_MS + BROWSER_SETTLE_MS)) / 1000 + 30
 
 /** Reads of a link that answers 429, the first one included, before it is left for the person. */
 export const THROTTLED_ATTEMPTS = 6
@@ -96,13 +99,16 @@ export class FetchJob implements OnModuleInit, OnApplicationBootstrap {
     }
 
     async onModuleInit() {
-        await this.boss.createQueue(FETCH_QUEUE, {
+        const options = {
             retryLimit: 2,
             retryDelay: 10,
             retryBackoff: true,
             retryDelayMax: 120,
             expireInSeconds: EXPIRE_SECONDS,
-        })
+        }
+        await this.boss.createQueue(FETCH_QUEUE, options)
+        // createQueue leaves an existing queue as it was: a changed option reaches it only this way.
+        await this.boss.updateQueue(FETCH_QUEUE, options)
     }
 
     async onApplicationBootstrap() {
